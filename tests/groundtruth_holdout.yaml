@@ -1,0 +1,85 @@
+# Held-out identification set (not seen while developing the extractors).
+# STATUS: CONFIRMED by the owner 2026-11-26. Labels read from the photos by the assistant; items 04 and 05 use the owner's
+# own Clark.xlsx rows for the year.
+# null = unknown, not scored.
+status: confirmed
+items:
+  - id: ho01
+    photos: [20261022_104710.jpg]
+    author: Elio Vittorini
+    title: Conversations in Sicily
+    language: en
+    publisher: null
+    year: 2004  # from Clark.xlsx row 19
+  - id: ho02
+    photos: [20261022_110918.jpg]
+    author: Andrew Kilpatrick
+    title: "Of Permanent Value: The Story of Warren Buffett"
+    language: en
+    publisher: AKPE
+    year: 2003  # from Clark.xlsx row 18 ("More in '04, California Edition")
+  - id: ho03
+    photos: [20261022_111535.jpg]  # rotated
+    author: Adam Smith
+    title: Lectures on Rhetoric and Belles Lettres
+    language: en
+    publisher: Liberty Fund
+    year: null
+  - id: ho04
+    photos: [20261022_111623.jpg]  # rotated
+    author: Vivienne Brown
+    title: "Adam Smith's Discourse: Canonicity, Commerce and Conscience"
+    language: en
+    publisher: Routledge
+    year: 1994
+  - id: ho05
+    photos: [20261022_111846.jpg]  # title page
+    author: Alice Schroeder
+    title: "The Snowball: Warren Buffett and the Business of Life"
+    language: en
+    publisher: Bantam
+    year: 2008
+  - id: ho06
+    photos: [20261022_114727.jpg]  # hand in frame; "Elfte Auflage"
+    author: Wolfgang Kayser
+    title: Das sprachliche Kunstwerk
+    language: de
+    publisher: Francke
+    year: null
+  - id: ho07
+    photos: [20261022_120639.jpg]
+    author: Tadeusz Konwicki
+    title: Rzeka podziemna, podziemne ptaki
+    language: pl
+    publisher: null
+    year: null
+  - id: ho08
+    photos: [20261022_121050.jpg]  # title page of vol. 3 of a set
+    author: Rudyard Kipling
+    title: Selected Works
+    language: en
+    publisher: Peter Fenelon Collier
+    year: null
+  - id: ho09
+    photos: [20261022_121241.jpg]
+    author: Tadeusz Konwicki
+    title: The Polish Complex
+    language: en
+    publisher: null  # owner unsure (2026-11-26): FSG 1982 vs Dalkey Archive 1998
+    year: null
+  - id: ho10
+    photos: [20261022_121316.jpg]
+    author: Tadeusz Konwicki
+    title: Kompleks polski
+    language: pl
+    publisher: null
+    year: null
+  - id: ho11
+    photos: [20261022_121247.jpg, 20261022_121257.jpg]  # cover + title page
+    author: David Talbot Rice
+    title: Art of the Byzantine Era
+    language: en
+    publisher: Thames and Hudson
+    year: null
+must_not_merge:
+  - [20261022_121241.jpg, 20261022_121316.jpg]

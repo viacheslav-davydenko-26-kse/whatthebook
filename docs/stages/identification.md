@@ -9,19 +9,22 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - A perceptual hash (`imagehash.phash`) flags near-duplicate shots with distance ≤ 6.
 
 ## 1 lens
-- Open `https://lens.google.com/`, upload the normalised photo through the file input and wait for results.
-- Save:
-  - the visual-match result titles, URLs and source domains;
-  - the Lens "Text" OCR output;
-  - the raw HTML;
-  - a screenshot for audit.
+- Open `https://www.google.com/imghp?hl=en`, click **Search by image** (`[aria-label="Search by image"]`), send the normalised photo to `input[type=file]`, and wait until "Visual matches" is rendered.
+- Data is read from the **rendered DOM** (`innerText` and anchor texts), not from the raw HTML. Google's markup is obfuscated, and result anchors are `/goto?url=` redirects.
+- Captured per photo:
+  - **AI Overview** text from the "All" tab. In the M0 probes it named the book correctly, often with "Publisher:" and "Year:" lines. It is treated as one *claim* that the catalogue lookups must confirm, never as truth.
+  - **Matches** on the "All" tab (`Source\nTitle`) and the "Exact matches" tab (`Title\n<dims>\n[date]\nSource`). An exact match means the same cover image, which is useful edition evidence.
+  - **Real bookseller URLs** found in the raw HTML (Amazon `/dp/<ISBN-10>`, AbeBooks, ThriftBooks…) and the checksum-valid ISBNs in them.
+  - Raw HTML, innerText, link lists and a screenshot, all under `work/raw/lens/` for offline replay.
+- **Change from the plan:** Lens "Select text" OCR is not reachable in this flow (the button only focuses the search box). The AI Overview plus match titles replace OCR as the photo-side text.
 - Pacing: 25–45 s (random) between queries. On a captcha or "unusual traffic" page, pause for the human (see [architecture.md](../architecture.md#browser)).
 - Google's terms forbid automated queries; the owner accepted this risk at personal, low volume ([decisions.md](../decisions.md)).
 
 ## 2 candidates
-- Build queries from:
-  - OCR lines: the largest or first lines, with author-like tokens detected by capitalised name patterns;
-  - frequent n-grams across visual-match titles, stripped of shop noise ("Amazon.com", "Used", "Paperback", ISBNs).
+- Build a **Claim** (title, author, publisher, year, volumes, language):
+  - from the AI Overview's lead sentence ("This is *X* by *Y*") and its `Key: value` lines;
+  - otherwise from the most-supported match title, cleaned of shop noise ("eBook", "Paperback", "… book by …", ISBNs).
+- **Language:** detected on the claim title plus the agreeing cleaned match titles (short titles alone are ambiguous; author names are stripped because they bias detection). Undecided means empty, and resolve falls back to the catalogue language.
 - Query Open Library `search.json` (with User-Agent and the contact email from config), then Google Books `volumes?q=`. Collect the top N editions.
 - Cache every response; the cached responses are the offline fixtures.
 
@@ -45,7 +48,9 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - **Spines:** OCR lines from spines are split per volume label ("1-3", "Bd. 2", "Volume Three"). Volumes with the same author and series form a set. A spine with a different author (the *Mörikes Werke* in the Heine photo) becomes its own book.
 - **Neighbouring books:** text from a book partly visible at the edge of a frame is ignored unless it is the dominant text block.
 
-**Edition and year.**
+**Edition and year (revised after the M1 held-out check).** Google's AI Overview and ISBNs found in Google results reflect *one* choice of edition, made by Google from the cover. They are not independent confirmations. A year is `year_certain` only when the source says it is printed in the photo (e.g. a title page with a date). Otherwise the year is exported with "?" and the book is `auto_flagged` (priced, note "verify edition"). A language guessed from the title never overrides a matching catalogue record's language.
+
+**Edition and year (original plan).**
 - Choose the candidate edition that matches language and publisher evidence.
 - If the year isn't seen in the photo and more than one edition fits, set `year_certain = false` (exported as `1962?`) and add a note.
 - If there is no edition evidence at all (only the work is known), route to review.

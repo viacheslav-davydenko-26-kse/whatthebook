@@ -18,7 +18,7 @@
 ## Identification accuracy: ground-truth set
 - **File:** `tests/groundtruth.yaml`.
 - **Command:** `uv run wtb eval identify` runs the pipeline's own method against the set and reports per-field accuracy and confidence calibration.
-- **Status: PROPOSED — awaiting owner confirmation.** The labels were read from the photos by the assistant during planning, plus general knowledge for years and publishers. They become ground truth only after the owner confirms or corrects them. Items marked `?` are unknown and will be scored as "not checked".
+- **Status: CONFIRMED by the owner (2026-11-26).** Labels were proposed by the assistant from the photos and confirmed as is.
 
 | Photo(s) | Author · title · language · publisher · year | Why chosen |
 |---|---|---|

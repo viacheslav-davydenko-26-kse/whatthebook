@@ -18,6 +18,16 @@
 | Scale | Hundreds of photos, no hard deadline. |
 | Environment | Linux, Chromium, uv, Python 3.13 via uv (3.14 if all deps support it). No GPU, no Tesseract. |
 
+## M1 decisions (2026-11-26)
+
+| Topic | Decision |
+|---|---|
+| Text with the image search | Owner's idea (from plan.md): type a query into Lens "Add to your search". Tested in Ukrainian and English; both raised AI Overview coverage 9/12 → 12/12 and publisher accuracy 7/9 → 8/9. **English chosen**: same accuracy, and Google doesn't translate titles. |
+| Claim extraction | Free rules parser (rules-v2) over the AI Overview and match titles, checked against Open Library. Google AI Mode is unreliable (throttled after one answer). Haiku adapter kept but off (owner: stay free). |
+| Shop links from Lens | Lens gives listing links on ≥3 target sites for 10/12 photos (never World of Books). They are used as **leads** for the offers stage and must pass the same edition, condition, format and storefront checks; otherwise the site is searched directly. |
+| Google Books | The keyless quota is shared and exhausted; it needs a free API key (Google Cloud project). Open Library alone is used until then. |
+| gt07 label | Owner unsure whether #48 is FSG 1983 or Aventura 1984; publisher and year are not scored. |
+
 ## Alternatives considered
 
 | Option | Verdict | Why |

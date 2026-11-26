@@ -6,19 +6,19 @@ Update this file at the end of every work session and milestone. A new session s
 
 | Milestone | State | Notes |
 |---|---|---|
-| M0 Setup | in progress | docs, CLAUDE.md, .gitignore written |
-| M1 Spike: identification | not started | ground-truth labels awaiting owner confirmation; pass bar awaiting approval |
-| M2 Spike: screenshots | not started | |
+| M0 Setup | done | initial commit 4688fcf |
+| M1 Spike: identification | **done** (2026-11-26) | Free method: Lens + English text query + rules-v2 parser + Open Library. Dev 10/10, held-out 11/11 work; 0 confident-wrong after fixes; edition is Google's guess → most rows flagged "verify edition". Report: docs/spikes/m1-identification.md |
+| M2 Spike: screenshots | next | Use Lens shop links as leads (10/12 photos have ≥3 target sites; never World of Books), else site search | |
 | M3 Identify all | not started | |
 | M4 Offers + capture | not started | |
 | M5 Drive + export | not started | needs a Google Cloud project + OAuth client (owner has none yet) |
 | M6 Hardening | not started | |
 
 ## Open items for the owner
-- Confirm or correct the ground-truth labels in [testing.md](testing.md).
-- Approve the M1 and M2 pass bars in [roadmap.md](roadmap.md).
-- Provide the Open Library contact email for `config.toml` (optional; it raises the rate limit).
-- Before M5: create a Google Cloud project with a Desktop OAuth client, or ask for a walkthrough.
+- Approve the M2 pass bar in [roadmap.md](roadmap.md).
+- Optional: free GOOGLE_BOOKS_API_KEY (needs a Google Cloud project; the same project is needed for Drive at M5).
+- Optional: Open Library contact email in `config.toml`.
+- Photos #48 and #60: which edition is physically owned is unknown (not scored).
 
 ## Next step
-Finish M0 (commit), then build the M1 spike.
+M2: 3 identified books × 5 sites; offers from Lens links (checked) or site search; clean screenshots with DOM checks. Report under output/spikes/m2/ and docs/spikes/.

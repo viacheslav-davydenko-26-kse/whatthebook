@@ -1,0 +1,38 @@
+# WhatTheBook configuration (committed; secrets go in .env)
+
+[paths]
+work_dir = "work"
+output_dir = "output"
+browser_profile = ".browser-profile"
+
+[browser]
+binary = "/usr/bin/chromium"
+window = [1440, 1000]
+# How long to wait for a human to solve a captcha before marking the item blocked (seconds).
+captcha_wait = 600
+
+[pacing]
+# Minimum seconds between requests per domain, with uniform random jitter added up to `jitter`.
+"google.com" = { min = 25, jitter = 20 }
+default = { min = 8, jitter = 7 }
+
+[openlibrary]
+# Optional; identified requests get a higher rate limit. Leave blank to stay anonymous.
+contact_email = ""
+min_interval = 1.1
+
+[googlebooks]
+min_interval = 1.0
+
+[identify]
+# Confidence bands (tuned in M1).
+auto_threshold = 0.80
+flag_threshold = 0.55
+# Photos taken within this many seconds may be grouped into one book.
+group_window_s = 180
+# Text typed into "Add to your search" next to the photo (multisearch). Owner choice 2026-11-26:
+# English (same accuracy as Ukrainian on the dev set, and Google does not translate titles).
+lens_query = "bibliographic record of this book: title, author, publisher, year; where to buy a used copy"
+# Lens tabs to capture besides "All" (only used when lens_query is empty).
+lens_tabs = ["Exact matches"]
+llm = false  # optional Claude adapter; needs ANTHROPIC_API_KEY and owner approval

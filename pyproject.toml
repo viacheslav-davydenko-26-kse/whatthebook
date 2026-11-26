@@ -1,0 +1,39 @@
+[project]
+name = "whatthebook"
+version = "0.1.0"
+description = "Identify books from photos, find used-copy prices with screenshot evidence, export an Excel catalogue."
+requires-python = ">=3.13"
+dependencies = [
+    "seleniumbase>=4.40",
+    "openpyxl>=3.1",
+    "pillow>=11",
+    "imagehash>=4.3",
+    "httpx>=0.28",
+    "pydantic>=2.9",
+    "typer>=0.15",
+    "rapidfuzz>=3.10",
+    "lingua-language-detector>=2.0",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+drive = ["google-api-python-client>=2.150", "google-auth-oauthlib>=1.2"]
+llm = ["anthropic>=1.0"]
+
+[project.scripts]
+wtb = "whatthebook.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/whatthebook"]
+
+[tool.pytest.ini_options]
+markers = ["live: hits real websites; opt-in with -m live"]
+addopts = "-m 'not live'"
+testpaths = ["tests"]

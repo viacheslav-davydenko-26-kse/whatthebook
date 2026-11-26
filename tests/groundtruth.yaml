@@ -1,0 +1,83 @@
+# Identification ground truth for M1.
+# Labels proposed by the assistant from the photos (plus general knowledge for publishers/years);
+# STATUS: CONFIRMED by the owner on 2026-11-26. null = unknown, not scored.
+status: confirmed  # confirmed by owner 2026-11-26
+items:
+  - id: gt01
+    photos: [20261022_104632.jpg]
+    author: Fredric Jameson
+    title: "The Ideologies of Theory: Essays 1971-1986, Vol. 2: The Syntax of History"
+    language: en
+    publisher: University of Minnesota Press
+    year: 1988
+  - id: gt02
+    photos: [20261022_111016.jpg]
+    author: Ryan Patrick Hanley
+    title: "Our Great Purpose: Adam Smith on Living a Better Life"
+    language: en
+    publisher: Princeton University Press
+    year: 2019
+  - id: gt03
+    photos: [20261022_114309.jpg]
+    author: Cécile Wajsbrot
+    title: Mann und Frau den Mond betrachtend
+    language: de
+    publisher: Liebeskind
+    year: null  # 2003? unconfirmed
+  - id: gt04
+    photos: [20261022_114406.jpg, 20261022_114422.jpg]
+    author: E. T. A. Hoffmann
+    title: Werke
+    volumes: 4
+    language: de
+    publisher: Insel
+    year: null
+  - id: gt05
+    photos: [20261022_114750.jpg, 20261022_114805.jpg]
+    author: Heinrich Heine
+    title: Sämtliche Werke
+    volumes: "12 in 4"
+    language: de
+    publisher: Max Hesse
+    year: null
+    also_in_photo:  # must be split off as its own book (or flagged for review)
+      - photo: 20261022_114750.jpg
+        author: Eduard Mörike
+        title: Werke
+  - id: gt06
+    photos: [20261022_114510.jpg]
+    author: David Brion Davis
+    title: "The Problem of Slavery in the Age of Revolution, 1770-1823"
+    language: en
+    publisher: Oxford University Press
+    year: 1999
+  - id: gt07
+    photos: [20261022_120704.jpg]
+    author: Tadeusz Konwicki
+    title: A Minor Apocalypse
+    language: en
+    publisher: null  # owner unsure (2026-11-26): FSG 1983 hardcover vs Aventura/Vintage 1984 paperback ("A" logo on cover)
+    year: null
+  - id: gt08
+    photos: [20261022_120959.jpg]
+    author: Tadeusz Konwicki
+    title: Mała apokalipsa
+    language: pl
+    publisher: null
+    year: null
+  - id: gt09
+    photos: [20261022_120453.jpg]
+    author: Ștefan Ștefănescu
+    title: Enciclopedia istoriografiei românești
+    language: ro
+    publisher: Editura Științifică și Enciclopedică
+    year: 1978
+  - id: gt10
+    photos: [20261022_120736.jpg]
+    author: A. J. P. Taylor
+    title: The Struggle for Mastery in Europe 1848-1918
+    language: en
+    publisher: Clarendon Press
+    year: 1954  # title-page year; copy may be a reprint
+must_not_merge:
+  - [20261022_120704.jpg, 20261022_120959.jpg]
