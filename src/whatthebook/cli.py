@@ -258,6 +258,194 @@ def run(src: Path, offline: bool = False, out: Path = Path("output/m3")):
     typer.echo(f"{export_review(items, cfg.work_dir / 'review.xlsx')} books to review -> work/review.xlsx")
 
 
+def _priced_books(store) -> list:
+    """Books that go on to offers (M4): auto / auto_flagged / accepted, in catalogue order."""
+    from .models import Book
+    from .stages.offers import PRICED_STATUSES
+    data = store.get_json("_all", BOOKS_STAGE, BOOKS_VERSION)
+    if data is None:
+        raise typer.BadParameter("no resolved books cached: run `wtb resolve <photos_dir>` first")
+    return [b for b in (Book.model_validate(d) for d in data) if b.status in PRICED_STATUSES]
+
+
+def _offer_dirs(cfg, out: Path) -> dict:
+    dirs = {"screens": out / "screens", "failed": out / "failed", "raw": cfg.work_dir / "raw" / "offers"}
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+    return dirs
+
+
+def _sites(cfg, sites: str) -> list[str]:
+    from .stages.offers import DEFAULT_SITES
+    return sites.split(",") if sites else cfg.section("offers").get("sites", DEFAULT_SITES)
+
+
+@app.command()
+def offers(book: list[str] = typer.Option([], help="book id(s); default: every priced book"),
+           sites: str = typer.Option("", help="comma-separated site modules; default: config [offers].sites"),
+           redo: bool = typer.Option(False, help="ignore cached ok/none attempts"),
+           limit: int = typer.Option(0, help="only the first N books (0 = all)"),
+           sequential: bool = typer.Option(False, help="one browser, one site at a time (the M2-M4 mode)"),
+           out: Path = Path("output/m4")):
+    """Stages 5-6: cheapest used offer per site (3 sites per book) with a checked screenshot. Live,
+    resumable: ok/none attempts are cached; blocked/error ones are retried on the next run.
+    By default each site runs in its own browser in parallel (per-site pacing unchanged)."""
+    from .browser import open_browser
+    from .stages.offers import book_slugs, run_book
+    cfg, store = _ctx()
+    all_books = _priced_books(store)
+    slugs = book_slugs(all_books)
+    books = [b for b in all_books if not book or b.id in book]
+    if limit:
+        books = books[:limit]
+    site_list = _sites(cfg, sites)
+    want = int(cfg.section("offers").get("prices_per_book", 3))
+    dirs = _offer_dirs(cfg, out)
+    if not sequential:
+        from .stages.parallel import run_parallel
+        run_parallel(books, store, site_list, slugs, dirs, cfg.browser_profile, redo=redo, want=want,
+                     log=lambda m: typer.echo(m))
+        _offers_report(cfg, store, site_list, want, out)
+        return
+    with open_browser(cfg) as br:
+        for i, b in enumerate(books, 1):
+            typer.echo(f"[{i}/{len(books)}] {b.id} {b.author} · {b.title[:60]} · ISBN {b.isbn or '-'}", )
+            run_book(br, b, store, site_list, slugs[b.id], dirs, redo=redo, want=want, log=typer.echo)
+    _offers_report(cfg, store, site_list, want, out)
+
+
+@app.command("offers-exception")
+def offers_exception(book_id: str, site: str, reason: str = typer.Option(..., help="why the price is rejected")):
+    """Reject one captured price after the visual audit (e.g. wrong edition): it is never priced or retried,
+    and it is listed in output/m4/exceptions.csv. The screenshot is kept in failed/ for the record."""
+    from .models import SiteAttempt
+    from .stages.offers import STAGE_PREFIX, VERSION
+    cfg, store = _ctx()
+    a = store.get_any(book_id, STAGE_PREFIX + site, VERSION, SiteAttempt)
+    if a is None or a.status != "ok":
+        raise typer.BadParameter(f"no ok attempt for {book_id} on {site}")
+    shot = Path(a.screenshot)
+    if shot.exists():
+        dst = Path("output/m4/failed") / shot.name
+        shot.rename(dst)
+        a.failed_screenshots.append(str(dst))
+    a.status = "exception"
+    a.notes.append(f"exception: {reason}")
+    store.put(book_id, STAGE_PREFIX + site, VERSION, a, status=a.status)
+    typer.echo(f"{book_id} {site}: {a.price} {a.currency} -> exception ({reason})")
+
+
+@app.command("offers-report")
+def offers_report(sites: str = typer.Option(""), out: Path = Path("output/m4")):
+    """Write output/m4/attempts.csv, books.csv and summary.json from the cached attempts (offline)."""
+    cfg, store = _ctx()
+    site_list = _sites(cfg, sites)
+    s = _offers_report(cfg, store, site_list, int(cfg.section("offers").get("prices_per_book", 3)), out)
+    import json
+    typer.echo(json.dumps(s, indent=1, ensure_ascii=False))
+
+
+def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> dict:
+    import csv
+    import json
+    from collections import Counter
+    from .models import SiteAttempt
+    from .stages.offers import STAGE_PREFIX, VERSION, book_outcome, cover_summary, fix_slots
+    out.mkdir(parents=True, exist_ok=True)
+    books = _priced_books(store)
+    rows, outcomes = [], []
+    for b in books:
+        attempts = []
+        for s in site_list:  # priority order; sites after the 3rd ok one do not count (cached leftovers)
+            if sum(x.status == "ok" for x in attempts) >= want:
+                break
+            if (a := store.get_any(b.id, STAGE_PREFIX + s, VERSION, SiteAttempt)) is not None:
+                attempts.append(a)
+        fix_slots(attempts, store, want)
+        oc = book_outcome(b, attempts, site_list, want)
+        outcomes.append(oc)
+        for a in attempts:
+            rows.append({"book_id": b.id, "author": b.author, "title": b.title[:80], "isbn": b.isbn,
+                         "site": a.site, "status": a.status, "price": a.price, "currency": a.currency,
+                         "visible_price": a.visible_price, "condition": a.condition, "offers_seen": a.offers_seen,
+                         "offers_ok": a.offers_ok, "cover_inliers": "" if a.cover_inliers is None else a.cover_inliers,
+                         "screenshot": a.failed_screenshots[-1] if a.status == "exception" and a.failed_screenshots else a.screenshot,
+                         "url": a.url, "checks_failed": ",".join(k for k, v in a.checks.items() if not v),
+                         "notes": " | ".join(a.notes), "error": a.error, "rejected": " | ".join(a.rejected[:3]),
+                         "captchas": a.captchas, "seconds": a.seconds})
+        for s in oc["not_needed"]:
+            rows.append({"book_id": b.id, "author": b.author, "title": b.title[:80], "isbn": b.isbn, "site": s,
+                         "status": "not_needed" if len(oc["ok"]) >= want else "not_tried"})
+    # a screenshot no cached ok attempt points to (an attempt that was redone) moves out of screens/
+    live = {Path(r.get("screenshot", "")).name for r in rows if r.get("status") == "ok"}
+    stale = out / "failed" / "superseded"
+    for f in sorted((out / "screens").glob("*.jpg")):
+        if f.name not in live:
+            stale.mkdir(parents=True, exist_ok=True)
+            f.rename(stale / f.name)
+    keys = list(dict.fromkeys(k for r in rows for k in r))
+    with (out / "attempts.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=keys)
+        w.writeheader()
+        w.writerows(rows)
+    with (out / "books.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["book_id", "outcome", "book_status", "author", "title", "year", "isbn",
+                    "price1", "price2", "price3", "screenshots", "pending_sites", "cover", "notes"])
+        for oc in outcomes:
+            b, ok = oc["book"], oc["ok"][:want]
+            prices = [f"{a.price} {a.currency} ({a.site})" for a in ok] + [""] * (want - len(ok))
+            w.writerow([b.id, oc["outcome"], b.status, b.author, b.title, f"{b.year or ''}{'' if b.year_certain else '?'}",
+                        b.isbn, *prices, " ".join(Path(a.screenshot).name for a in ok),
+                        " ".join(f"{a.site}:{a.status}" for a in oc["pending"]), cover_summary(ok), "; ".join(oc["notes"])])
+    with (out / "exceptions.csv").open("w", newline="") as f:  # prices rejected by the visual audit
+        w = csv.writer(f)
+        w.writerow(["book_id", "author", "title", "site", "price", "currency", "url", "screenshot", "reason"])
+        for r in rows:
+            if r["status"] == "exception":
+                w.writerow([r["book_id"], r["author"], r["title"], r["site"], r["price"], r["currency"], r["url"],
+                            r["screenshot"], r["notes"]])
+    att = [r for r in rows if r["status"] in ("ok", "none", "blocked", "error", "exception")]
+    summary = {"books": len(books), "outcomes": dict(Counter(o["outcome"] for o in outcomes)),
+               "prices_filled": sum(min(len(o["ok"]), want) for o in outcomes),
+               "attempts": dict(Counter(r["status"] for r in att)),
+               "per_site": {s: dict(Counter(r["status"] for r in att if r["site"] == s)) for s in site_list},
+               "captchas": sum(r.get("captchas", 0) or 0 for r in att),
+               "blocked_or_error": [f"{r['book_id']} {r['site']} {r['status']}: {r.get('error', '')[:80]}"
+                                    for r in att if r["status"] in ("blocked", "error")]}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    return summary
+
+
+qa_app = typer.Typer(no_args_is_help=True, help="Quality checks on outputs.")
+app.add_typer(qa_app, name="qa")
+
+
+@qa_app.command("sample")
+def qa_sample(n: int = 24, seed: int = 0, src: Path = Path("output/m4/screens"), out: Path = Path("output/qa")):
+    """Contact sheets of random screenshots (6 per sheet) for a quick human look."""
+    import random
+    from PIL import Image, ImageDraw, ImageFont
+    files = sorted(src.glob("*.jpg"))
+    rnd = random.Random(seed or None)
+    pick = sorted(rnd.sample(files, min(n, len(files))))
+    out.mkdir(parents=True, exist_ok=True)
+    W, H = 960, 667
+    font = ImageFont.load_default(size=20)
+    for k in range(0, len(pick), 6):
+        sheet = Image.new("RGB", (2 * W, 3 * (H + 28)), "white")
+        draw = ImageDraw.Draw(sheet)
+        for j, f in enumerate(pick[k:k + 6]):
+            im = Image.open(f)
+            im.thumbnail((W, H))
+            x, y = (j % 2) * W, (j // 2) * (H + 28)
+            sheet.paste(im, (x, y + 26))
+            draw.text((x + 4, y + 2), f.name, fill="red", font=font)
+        path = out / f"qa_sheet_{k // 6 + 1:02d}.jpg"
+        sheet.save(path, quality=85)
+        typer.echo(str(path))
+
+
 @app.command("eval-identify")
 def eval_identify(src: Path, groundtruth: Path = Path("tests/groundtruth.yaml"),
                   out: Path = Path("output/spikes/m1"), offline: bool = False,

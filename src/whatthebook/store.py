@@ -38,6 +38,12 @@ class Store:
         ).fetchone()
         return model.model_validate_json(row[0]) if row else None
 
+    def get_any(self, item_id: str, stage: str, version: int, model: type[M]) -> M | None:
+        """Like get(), whatever the status (e.g. a cached `blocked` attempt that must be retried)."""
+        row = self.db.execute("SELECT data FROM results WHERE item_id=? AND stage=? AND version=?",
+                              (item_id, stage, version)).fetchone()
+        return model.model_validate_json(row[0]) if row else None
+
     def put(self, item_id: str, stage: str, version: int, obj: BaseModel, status: str = "ok") -> None:
         self.db.execute(
             "INSERT OR REPLACE INTO results VALUES (?,?,?,?,?,?)",

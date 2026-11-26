@@ -43,7 +43,13 @@ Book                               (one catalogue row)
 ReviewDecision
   book_id, action (accept | override | reject | add | exception), overrides{field: value}, photos[] (for add), note, decided_at
 
-Offer                              (≤1 kept per Book × site)
+SiteAttempt                        (one per Book × site; what M4 stores: the search, the kept offer, its screenshot)
+  book_id, site, status ok | none | blocked | error, pinned_isbn
+  offers_seen, offers_ok, rejected[]   examples of rejected offers with the reason
+  price, currency, condition, url, offer_title, offer_publisher, offer_year
+  screenshot, visible_price, checks{}, cover_inliers, failed_screenshots[], notes[], error
+
+Offer                              (≤1 kept per Book × site; in code: sites/base.py, folded into SiteAttempt)
   book_id, site, url
   price         Decimal as shown on the page
   currency      ISO 4217

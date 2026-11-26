@@ -4,10 +4,12 @@ and a human-in-the-loop pause on captcha / block pages. No automated solving."""
 from __future__ import annotations
 
 import contextlib
+import json
 import random
 import sys
 import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 from seleniumbase import SB
 
@@ -87,6 +89,25 @@ class Browser:
             time.sleep(20 * (attempt + 1))
         raise PageLoadError(f"{err} {url}")
 
+    def settle(self, selector: str = "", timeout: float = 8.0, extra: float = 0.8) -> bool:
+        """Wait until the page has loaded and (if given) `selector` matches, polling every 0.4 s, then a
+        short extra pause for late scripts. Returns False on timeout (e.g. a page with no results).
+        Replaces the fixed 5-7 s sleeps of M2 (M4 speed-up)."""
+        js = "(() => document.readyState === 'complete' && %s)()" % (
+            "!!document.querySelector(%s)" % json.dumps(selector) if selector else "true")
+        deadline = time.monotonic() + timeout
+        ok = False
+        while time.monotonic() < deadline:
+            try:
+                if self.js(js):
+                    ok = True
+                    break
+            except Exception:  # noqa: BLE001 - page mid-navigation
+                pass
+            time.sleep(0.4)
+        time.sleep(extra)
+        return ok
+
     def text(self) -> str:
         return self.cdp.evaluate("document.body ? document.body.innerText : ''") or ""
 
@@ -131,11 +152,13 @@ class Browser:
 
 
 @contextlib.contextmanager
-def open_browser(cfg: Config) -> Iterator[Browser]:
+def open_browser(cfg: Config, profile: "Path | None" = None) -> Iterator[Browser]:
+    """`profile` overrides the profile directory (parallel offer workers use one copy per site)."""
     bcfg = cfg.section("browser")
     w, h = bcfg.get("window", [1440, 1000])
-    cfg.browser_profile.mkdir(parents=True, exist_ok=True)
+    profile = profile or cfg.browser_profile
+    profile.mkdir(parents=True, exist_ok=True)
     with SB(uc=True, headed=True, binary_location=bcfg.get("binary"),
-            user_data_dir=str(cfg.browser_profile), window_size=f"{w},{h}") as sb:
+            user_data_dir=str(profile), window_size=f"{w},{h}") as sb:
         sb.activate_cdp_mode("about:blank")
         yield Browser(sb, cfg)

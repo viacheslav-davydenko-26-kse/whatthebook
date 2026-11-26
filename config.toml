@@ -36,3 +36,8 @@ lens_query = "bibliographic record of this book: title, author, publisher, year;
 # Lens tabs to capture besides "All" (only used when lens_query is empty).
 lens_tabs = ["Exact matches"]
 llm = false  # optional Claude adapter; needs ANTHROPIC_API_KEY and owner approval
+
+[offers]
+# Sites in priority order; a book stops once `prices_per_book` sites have a qualifying used offer.
+sites = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
+prices_per_book = 3

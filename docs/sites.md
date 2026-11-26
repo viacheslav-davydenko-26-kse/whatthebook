@@ -51,3 +51,12 @@ For each site:
 - CSS hide-list (ads, chat, sticky bars);
 - captcha or block signatures;
 - what an e-book, Kindle or audio listing looks like, so it can be rejected.
+
+## M4 additions (search without an ISBN, see src/whatthebook/sites/)
+| Site | Title + author search (book has no ISBN) | Edition details used |
+|---|---|---|
+| AbeBooks | `SearchResults?tn=<main title>&an=<author>&sortby=17&n=<used>` | listing: "Published by X, YEAR", "Language:", ISBN; listings in another language are rejected |
+| Amazon | `/s?k=<title author>&i=stripbooks` → first 2 matching print editions (ISBN-10 ASINs from the Hardcover/Paperback links) → `/dp/<asin>?aod=1&condition=used` | product details "Publisher : X (date)"; an open panel with no used offers, or a page with no used-offer link at all, is `none` |
+| eBay | `_nkw=<main title> <surname>&_sop=15` | item specifics on the item page (Publisher) |
+| World of Books | `/en-gb/search?q=<title author>` → cards whose text names the author; with an ISBN only cards whose `data-ean` equals it | product page "Publisher … Year published …", "ISBN 13" |
+| ThriftBooks | `/browse/?b.search=<title author>` → first `/w/` link whose text matches the title | "Publisher:", "ISBN13:" of the shown edition |

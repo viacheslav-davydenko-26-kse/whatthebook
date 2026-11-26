@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..models import Book, Candidate, Claim, LensResult, Photo, PhotoIdentification
-from ..textutil import (author_match, detect_language, fold, title_exact_sim, title_sim)
+from ..textutil import (author_match, detect_language, fold, publisher_match, title_exact_sim, title_sim)
 
 STAGE, VERSION = "resolve", 1
 
@@ -124,36 +124,7 @@ def _pick_claim(g: list[PhotoEvidence]) -> Claim:
     return merged
 
 
-PUB_NOISE = {"inc", "ltd", "llc", "gmbh", "co", "company", "publisher", "publishers", "publishing",
-             "verlag", "verlagsbuchhandlung", "books", "book", "editura", "wydawnictwo", "wydawnictwa", "the"}
-
-
-def _pub_core(p: str) -> str:
-    words = fold(p.replace("&", " and ")).split()
-    return " ".join(w for w in words if w not in PUB_NOISE)
-
-
-def _initials(p: str) -> str:
-    return "".join(w[0] for w in fold(p.replace("&", " ")).split() if w not in {"and", "the", "of"})
-
-
-def _publisher_match(a: str, b: str) -> bool:
-    if not a or not b:
-        return False
-    for x, y in ((a, b), (b, a)):  # acronyms: "AKPE" = "Andy Kilpatrick Publishing Empire"
-        xs = re.sub(r"[^A-Za-z]", "", x)
-        if 2 <= len(xs) <= 6 and xs.isupper() and _initials(y).startswith(xs.lower()):
-            return True
-    fa, fb = _pub_core(a), _pub_core(b)
-    if not fa or not fb:
-        return False
-    aliases = [("oxford university press", "clarendon"), ("oup", "oxford")]
-    for x, y in aliases:
-        if (x in fa or y in fa) and (x in fb or y in fb):
-            return True
-    from rapidfuzz import fuzz
-    return any(fuzz.partial_ratio(fa, part.strip()) >= 85 for part in fb.split(";")) or \
-        fuzz.partial_ratio(fa, fb) >= 85
+_publisher_match = publisher_match  # moved to textutil (M4 uses it for offers)
 
 
 def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:

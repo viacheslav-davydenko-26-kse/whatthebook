@@ -12,19 +12,35 @@ from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, Field
 
-from ..textutil import author_match, fold, title_sim
+from ..textutil import author_match, fold, publisher_match, title_sim
 
 # ---------------------------------------------------------------- models
 
 
 class SpikeBook(BaseModel):
+    """What a site search needs to know about a book (M2 spike books and M4 catalogue books)."""
+
     key: str
     title: str
     author: str
-    isbn: str = ""  # ISBN-13
+    isbn: str = ""  # ISBN-13; when set, searches are pinned to this edition
     isbn10: str = ""
     publisher: str = ""
     year: int | None = None
+    year_certain: bool = False
+    language: str = ""
+
+
+SiteBook = SpikeBook
+
+
+class SiteBlocked(RuntimeError):
+    """A captcha / block page that was not cleared in time: the site attempt is `blocked`, never `none`."""
+
+
+def ensure_not_blocked(br) -> None:
+    if not br.wait_for_human_if_blocked():
+        raise SiteBlocked("captcha / block page not cleared")
 
 
 class Offer(BaseModel):
@@ -60,7 +76,8 @@ class Checks(BaseModel):
 
 # ---------------------------------------------------------------- prices
 
-CURRENCY = [("US$", "USD"), ("USD", "USD"), ("$", "USD"), ("£", "GBP"), ("GBP", "GBP"), ("€", "EUR"),
+CURRENCY = [("US$", "USD"), ("US $", "USD"), ("USD", "USD"), ("AU $", "AUD"), ("C $", "CAD"), ("CA $", "CAD"),
+            ("PLN", "PLN"), ("zł", "PLN"), ("CHF", "CHF"), ("$", "USD"), ("£", "GBP"), ("GBP", "GBP"), ("€", "EUR"),
             ("EUR", "EUR"), ("₴", "UAH"), ("UAH", "UAH"), ("грн", "UAH")]
 
 
@@ -70,6 +87,9 @@ def parse_price(text: str, default_currency: str = "") -> tuple[Decimal, str] | 
         return None
     t = text.replace(" ", " ").strip()
     cur = next((code for sym, code in CURRENCY if sym in t), default_currency)
+    code = re.match(r"\s*([A-Z]{3})\b", t)  # eBay abroad: "RON 45.00", "SEK 120.00"
+    if code and code.group(1) not in ("USD",) and not any(sym in t for sym, _ in CURRENCY[:3]):
+        cur = code.group(1)
     m = re.search(r"(\d{1,3}(?:[,\s]\d{3})*|\d+)(?:[.,](\d{2}))?", t)
     if not m:
         return None
@@ -97,7 +117,13 @@ def title_matches(offer_title: str, book: SpikeBook) -> bool:
     """Listing titles are often truncated ("... Age o...") or carry the author ("The Snowball by Alice
     Schroeder") or omit the subtitle; compare against the full and the main title."""
     from rapidfuzz import fuzz
-    t = re.sub(r"\s+(?:by|von)\s+.*$", "", offer_title.replace("\n", " "), flags=re.I)
+    t = re.sub(r"Opens in a new window( or tab)?", " ", offer_title.replace("\n", " "), flags=re.I)
+    t = re.sub(r"\s*\|.*$", "", t)  # "Land im Strom der Zeit | Friedrich Heer"
+    if book.author:  # "Wolfgang Kayser DAS SPRACHLICHE KUNSTWERK ..." / "Anatomy of Criticism, Northrop Frye"
+        name = r"\s+".join(re.escape(w) for w in book.author.split())
+        t = re.sub(rf"^\s*{name}[\s,:.-]+|[\s,:-]+{name}\s*$", " ", t, flags=re.I)
+    t = re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"\s+(?:by|von)\s+.*$", "", t, flags=re.I)
     t = re.sub(r"\s+[-–]\s+[^-–]*\b" + re.escape(book.author.split()[-1]) + r"\b.*$", "", t, flags=re.I)
     truncated = bool(re.search(r"(\.\.\.|…)\s*$|(\.\.\.|…)\s*[,-]", t))
     t = re.sub(r"(\.\.\.|…).*$", "", t).strip(" ,:-")
@@ -112,6 +138,8 @@ def title_matches(offer_title: str, book: SpikeBook) -> bool:
 def matches_book(offer: Offer, book: SpikeBook) -> tuple[bool, str]:
     if EBOOK_RE.search(f"{offer.format} {offer.title}"):
         return False, "e-book/audio"
+    if re.search(r"print on demand", f"{offer.format} {offer.title} {offer.extra.get('text', '')}", re.I):
+        return False, "print on demand"
     if not is_used(offer.condition):
         return False, f"not used ({offer.condition})"
     if offer.title and not title_matches(offer.title, book):
@@ -119,7 +147,70 @@ def matches_book(offer: Offer, book: SpikeBook) -> tuple[bool, str]:
     if offer.author and book.author and not author_match(offer.author, book.author) \
             and fold(book.author).split()[-1] not in fold(offer.author + " " + offer.title):
         return False, f"author mismatch ({offer.author})"
+    lang = offer.extra.get("language", "")
+    if lang and book.language and lang != book.language:
+        return False, f"language {lang} (book: {book.language})"
+    vb, vo = volume_no(book.title), volume_no(offer.title)
+    if vb and vo != vb and not offer.extra.get("pinned"):  # an ISBN pins the volume
+        return False, f"volume {vo or 'not stated'} (book is vol. {vb})"
+    return edition_compatible(offer, book)
+
+
+# ---------------------------------------------------------------- editions
+
+NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+             "ten": 10, "eleven": 11, "twelve": 12, "i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6,
+             "erster": 1, "zweiter": 2, "dritter": 3, "vierter": 4}
+
+
+def volume_no(title: str) -> int | None:
+    """'Selected Works ..., Volume Three' -> 3; 'Essays 1971-1986, Vol. 2' -> 2; no volume -> None."""
+    m = re.search(r"\b(?:vol(?:ume)?|band|bd|tom|tome)\.?\s*(\d{1,2}|[a-z]+)\b", fold(title))
+    if not m:
+        m = re.search(r"\b(erster|zweiter|dritter|vierter)\s+band\b", fold(title))
+    if not m:
+        return None
+    v = m.group(1)
+    return int(v) if v.isdigit() else NUM_WORDS.get(v)
+
+
+def edition_compatible(offer: Offer, book: SpikeBook) -> tuple[bool, str]:
+    """Stage-5 edition rules. An offer found by the book's ISBN is that edition. Otherwise a stated
+    publisher must match the book's, and a stated year must be within +-1 of a certain year."""
+    if offer.extra.get("pinned"):
+        return True, ""
+    if offer.extra.get("isbn13") and book.isbn and offer.extra["isbn13"] != book.isbn:
+        return False, f"other edition (ISBN {offer.extra['isbn13']})"
+    if book.publisher and offer.publisher and not publisher_match(book.publisher, offer.publisher):
+        return False, f"publisher {offer.publisher[:40]} (book: {book.publisher[:40]})"
+    if book.year and book.year_certain and offer.year and abs(offer.year - book.year) > 1 \
+            and not re.search(r"reprint", offer.extra.get("text", ""), re.I):
+        return False, f"year {offer.year} (book: {book.year})"
     return True, ""
+
+
+def page_edition(text: str) -> dict:
+    """Edition details from a product page's visible text (Amazon, ThriftBooks, World of Books show them
+    as 'Publisher : X', 'ISBN13: ...', 'Year published 2008-09-29')."""
+    t = re.sub(r"[\u200e\u200f\u00a0]", " ", text or "")
+    out: dict = {}
+    m = re.search(r"\bPublisher\s*:?\s*([^\n]{2,120})", t)
+    if m:
+        pub = re.split(r"\s{2,}|;|\(|\b(?:Year published|Length|Publication date|Language|Number of pages|ISBN)\b",
+                       m.group(1).strip(" :"))[0].strip(" ,:")
+        out["publisher"] = pub
+        y = re.search(r"\b(1[5-9]\d\d|20[0-2]\d)\b", m.group(1))
+        if y:
+            out["year"] = int(y.group(1))
+    for pat in (r"Year published\s*:?\s*(\d{4})", r"Publication date\s*:?\s*[^\n]*?(\d{4})",
+                r"Release Date\s*:?\s*[^\n]*?(\d{4})"):
+        y = re.search(pat, t, re.I)
+        if y and "year" not in out:
+            out["year"] = int(y.group(1))
+    m = re.search(r"ISBN[- ]?13\s*:?\s*(97[89][\d-]{10,14})", t)
+    if m:
+        out["isbn13"] = re.sub(r"\D", "", m.group(1))[:13]
+    return out
 
 
 # ---------------------------------------------------------------- page cleaning
@@ -163,9 +254,10 @@ def clean_page(br, extra_css: str = "", extra_clicks: list[str] | None = None) -
         hit = click_by_text(br, (extra_clicks or []) + REJECT_TEXTS)
         if not hit:
             hit = click_by_text(br, ACCEPT_TEXTS)
-        if hit:
-            done.append(hit)
-            time.sleep(1.2)
+        if not hit:
+            break  # nothing (more) to dismiss
+        done.append(hit)
+        time.sleep(1.2)
     css = json.dumps(HIDE_CSS + extra_css)
     br.js("(() => { const s=document.createElement('style'); s.id='wtb-clean'; s.textContent=%s;"
                     " document.head.appendChild(s); return 1; })()" % css)
@@ -190,7 +282,7 @@ CHECK_JS = r"""(() => {
     if (!t || t.length > 40) continue;
     const digits = t.replace(/\D/g, '');
     if (digits !== ARGS.digits) continue;
-    if (!/[$£€₴]|US\$|USD|GBP|EUR/.test(t + ' ' + ((e.parentElement && e.parentElement.innerText) || '').slice(0, 60))) continue;
+    if (!/[$£€₴]|US\$|USD|GBP|EUR|zł|\b[A-Z]{3}\s?\d/.test(t + ' ' + ((e.parentElement && e.parentElement.innerText) || '').slice(0, 60))) continue;
     const r = e.getBoundingClientRect();
     if (inView(r) && visible(e)) { res.price = t.replace(/\s+/g, ' '); e.setAttribute('data-wtb-price', '1'); break; }
   }
@@ -260,6 +352,8 @@ def run_checks(br, offer: Offer, book: SpikeBook, brand: str, logo_selectors: li
     if book.isbn:  # same work but another edition (seen on ThriftBooks in M2) must fail
         page = re.sub(r"[\s-]", "", (br.js("(() => document.body.innerText + ' ' + location.href)()") or ""))
         edition_ok = book.isbn in page or bool(book.isbn10 and book.isbn10 in page)
-    return Checks(price_in_view=bool(raw["price"]), price_text=raw["price"], title_in_view=title_ok,
+    # a converted estimate ("Approximately US $54.36") is not the offer's price (eBay, seen in M4)
+    price_ok = bool(raw["price"]) and not re.search(r"approx|≈|about", raw["price"], re.I)
+    return Checks(price_in_view=price_ok, price_text=raw["price"], title_in_view=title_ok,
                   logo_in_view=raw["logo"], no_overlay=not raw["overlays"], overlays=raw["overlays"],
                   no_captcha=not br.is_blocked(), edition_ok=edition_ok)

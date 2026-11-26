@@ -46,6 +46,39 @@ def author_match(a: str, b: str) -> bool:
     return fuzz.partial_ratio(fold(a), fold(b)) >= 90
 
 
+# ---------- publishers ----------
+
+PUB_NOISE = {"inc", "ltd", "llc", "gmbh", "co", "company", "publisher", "publishers", "publishing",
+             "verlag", "verlagsbuchhandlung", "books", "book", "editura", "wydawnictwo", "wydawnictwa", "the"}
+
+
+def _pub_core(p: str) -> str:
+    words = fold(p.replace("&", " and ")).split()
+    return " ".join(w for w in words if w not in PUB_NOISE)
+
+
+def _initials(p: str) -> str:
+    return "".join(w[0] for w in fold(p.replace("&", " ")).split() if w not in {"and", "the", "of"})
+
+
+def publisher_match(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    for x, y in ((a, b), (b, a)):  # acronyms: "AKPE" = "Andy Kilpatrick Publishing Empire"
+        xs = re.sub(r"[^A-Za-z]", "", x)
+        if 2 <= len(xs) <= 6 and xs.isupper() and _initials(y).startswith(xs.lower()):
+            return True
+    fa, fb = _pub_core(a), _pub_core(b)
+    if not fa or not fb:
+        return False
+    aliases = [("oxford university press", "clarendon"), ("oup", "oxford")]
+    for x, y in aliases:
+        if (x in fa or y in fa) and (x in fb or y in fb):
+            return True
+    return any(fuzz.partial_ratio(fa, part.strip()) >= 85 for part in fb.split(";")) or \
+        fuzz.partial_ratio(fa, fb) >= 85
+
+
 # ---------- ISBNs ----------
 
 def _isbn10_ok(s: str) -> bool:
@@ -159,3 +192,13 @@ YEAR_RE = re.compile(r"\b(1[5-9]\d\d|20[0-2]\d)\b")
 
 def years_in(text: str) -> list[int]:
     return [int(y) for y in YEAR_RE.findall(text or "")]
+
+
+def to_isbn10(isbn13: str) -> str:
+    """978-prefixed ISBN-13 -> ISBN-10 (Amazon product pages use it); '' for 979 or invalid."""
+    s = re.sub(r"\D", "", isbn13 or "")
+    if not (_isbn13_ok(s) and s.startswith("978")):
+        return ""
+    core = s[3:12]
+    check = (11 - sum((10 - i) * int(c) for i, c in enumerate(core)) % 11) % 11
+    return core + ("X" if check == 10 else str(check))

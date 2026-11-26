@@ -16,7 +16,7 @@ photos/ ─▶ 0 ingest ─▶ 1 lens ─▶ 2 candidates ─▶ 3 resolve ─�
 | 3 | resolve | photos + candidates | `Book` (grouped, scored) | [stages/identification.md](stages/identification.md) |
 | 4 | review | low-confidence `Book` | `ReviewDecision` | [stages/identification.md](stages/identification.md) |
 | 5 | offers | `Book` | `Offer` per site | [stages/offers-capture.md](stages/offers-capture.md) |
-| 6 | capture | `Offer` | `Screenshot` | [stages/offers-capture.md](stages/offers-capture.md) |
+| 6 | capture | `Offer` | `Screenshot` (run together with 5 by `wtb offers`; stored as `SiteAttempt`) | [stages/offers-capture.md](stages/offers-capture.md) |
 | 7 | upload | `Screenshot` | `DriveFile` | [stages/upload-export.md](stages/upload-export.md) |
 | 8 | export | everything | `.xlsx` | [stages/upload-export.md](stages/upload-export.md) |
 

@@ -121,3 +121,37 @@ class ReviewDecision(BaseModel):
     overrides: dict[str, str | int | bool | None] = Field(default_factory=dict)
     note: str = ""
     decided_at: datetime
+
+
+class SiteAttempt(BaseModel):
+    """Stages 5-6 for one book on one site: the search, the kept offer and its screenshot.
+    Cached per (book_id, "offers:<site>"); `blocked` and `error` are retried on the next run,
+    `none` means the site was searched and nothing qualified (or no qualifying offer passed capture)."""
+
+    book_id: str
+    site: str  # module name, e.g. "abebooks"
+    # exception: an ok offer the visual audit rejected (e.g. wrong edition); never priced, never retried
+    status: Literal["ok", "none", "blocked", "error", "exception"] = "error"
+    pinned_isbn: str = ""  # the search was by this ISBN (edition pinned); "" = title + author search
+    offers_seen: int = 0
+    offers_ok: int = 0
+    rejected: list[str] = Field(default_factory=list)  # examples: "12.00 not used (New)"
+    # kept offer (status ok)
+    price: str = ""  # Decimal as text, as shown on the page
+    currency: str = ""
+    condition: str = ""
+    url: str = ""
+    offer_title: str = ""
+    offer_publisher: str = ""
+    offer_year: int | None = None
+    # screenshot
+    screenshot: str = ""  # path of the passing screenshot (status ok only)
+    failed_screenshots: list[str] = Field(default_factory=list)  # kept for the audit, never priced
+    visible_price: str = ""  # price text read from the DOM at capture time
+    checks: dict[str, bool] = Field(default_factory=dict)
+    cover_inliers: int | None = None  # ORB matches between the page's cover image and the book photo
+    notes: list[str] = Field(default_factory=list)
+    error: str = ""
+    captchas: int = 0
+    seconds: float = 0.0
+    attempted_at: datetime | None = None

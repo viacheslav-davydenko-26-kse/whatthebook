@@ -17,6 +17,7 @@ token*.json
 # Browser profiles
 .browser-profile/
 browser-profile*/
+.browser-profile*/
 downloaded_files/
 archived_files/
 

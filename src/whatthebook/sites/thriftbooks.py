@@ -1,6 +1,7 @@
 """ThriftBooks (thriftbooks.com, USD). ISBN search redirects to the item page; offers come from the page's
-JSON-LD (schema.org Offer with itemCondition, price, gtin13). The cheapest used condition is then
-selected in the page's condition picker so the visible price matches."""
+condition picker (JSON-LD as a fallback). The cheapest used condition is then selected in the picker so
+the visible price matches. Without an ISBN: title + author search, the first matching work page, and its
+edition details (publisher, ISBN13) are checked against the book."""
 
 from __future__ import annotations
 
@@ -9,7 +10,7 @@ import re
 import time
 from urllib.parse import quote_plus
 
-from .base import Offer, SpikeBook, parse_price
+from .base import Offer, SpikeBook, ensure_not_blocked, page_edition, parse_price, title_matches
 
 NAME, BRAND, DOMAIN = "ThriftBooks", "thriftbooks", "thriftbooks.com"
 LOGO_SELECTORS = ['header a[href="/"] img', 'img[alt*="ThriftBooks" i]', 'a[aria-label*="ThriftBooks" i]']
@@ -26,12 +27,24 @@ CONDITIONS_JS = """(() => JSON.stringify([...document.querySelectorAll('button[r
   e.setAttribute('data-wtb-cond', String(i)); return {i, text: e.innerText.replace(/\\s+/g, ' ').trim()}; })))()"""
 
 
+RESULTS_JS = """(() => JSON.stringify([...document.querySelectorAll('a[href*="/w/"]')].map(a => ({href: a.href,
+  text: (a.innerText || '').trim()})).filter(x => x.text.length > 3).slice(0, 30)))()"""
+
+
 def find_offers(br, book: SpikeBook) -> list[Offer]:
     br.pacer.wait(DOMAIN)
-    q = book.isbn or f"{book.title} {book.author}"
+    q = book.isbn or f"{re.split(r'[:(]', book.title)[0].strip()} {book.author}"
     br.open(f"https://www.thriftbooks.com/browse/?b.search={quote_plus(q)}")
-    time.sleep(7)
-    br.wait_for_human_if_blocked()
+    br.settle('button[role=radio][class*=conditionOption], a[href*="/w/"]', 10, 1.0)
+    ensure_not_blocked(br)
+    if not book.isbn and "/w/" not in (br.cdp.get_current_url() or ""):
+        hit = next((r["href"] for r in json.loads(br.js(RESULTS_JS)) if title_matches(r["text"], book)), "")
+        if not hit:
+            return []
+        br.pacer.wait(DOMAIN)
+        br.open(hit)
+        br.settle('button[role=radio][class*=conditionOption]', 10, 1.0)
+        ensure_not_blocked(br)
     page = json.loads(br.js(LD_JS))
     url = br.cdp.get_current_url()
     if book.isbn:
@@ -52,7 +65,7 @@ def find_offers(br, book: SpikeBook) -> list[Offer]:
                 return []  # this edition isn't sold here
             br.pacer.wait(DOMAIN)
             br.open(target)
-            time.sleep(7)
+            br.settle('button[role=radio][class*=conditionOption]', 10, 1.0)
             page = json.loads(br.js(LD_JS))
             url = br.cdp.get_current_url()
     offers = []
@@ -70,11 +83,12 @@ def find_offers(br, book: SpikeBook) -> list[Offer]:
             if p:
                 offers.append(Offer(site=NAME, url=o.get("url") or url, price=p[0], currency=p[1],
                                     condition="Used" if cond == "Used" else cond, title=page["title"] or item.get("name", ""),
-                                    author=author, extra={"gtin13": o.get("gtin13", "")}))
+                                    author=author, extra={"gtin13": o.get("gtin13", ""), "pinned": bool(book.isbn)}))
     # JSON-LD doesn't always list every condition; the page's condition buttons do ("Acceptable $11.99").
     # They belong to the edition (format) selected for this ISBN.
     page_opts = json.loads(br.js(CONDITIONS_JS))
     title = page["title"]
+    ed = {} if book.isbn else page_edition(br.text())
     from_page = []
     for o in page_opts:
         if re.search(r"Unavailable|^New\b", o["text"]):
@@ -85,15 +99,17 @@ def find_offers(br, book: SpikeBook) -> list[Offer]:
             if p:
                 from_page.append(Offer(site=NAME, url=url, price=p[0], currency=p[1], condition=m.group(1).strip(),
                                        title=title, author=offers[0].author if offers else "",
-                                       extra={"cond_idx": o["i"]}))
+                                       publisher=ed.get("publisher", ""), year=ed.get("year"),
+                                       extra={"cond_idx": o["i"], "pinned": bool(book.isbn),
+                                              **({"isbn13": ed["isbn13"]} if ed.get("isbn13") else {})}))
     return from_page or offers
 
 
 def open_offer(br, offer: Offer) -> None:
     br.pacer.wait(DOMAIN)
     br.open(offer.url)
-    time.sleep(7)
-    br.wait_for_human_if_blocked()
+    br.settle('button[role=radio][class*=conditionOption]', 10, 1.0)
+    ensure_not_blocked(br)
     # select the condition option showing this price, so the visible price is the offer's price
     opts = json.loads(br.js(CONDITIONS_JS))
     want = f"{offer.price:.2f}"
