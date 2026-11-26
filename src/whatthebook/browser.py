@@ -27,6 +27,10 @@ BLOCK_TEXT_MARKERS = (
 )
 
 
+class PageLoadError(RuntimeError):
+    pass
+
+
 class Pacer:
     def __init__(self, cfg: Config):
         self.cfg = cfg
@@ -53,6 +57,35 @@ class Browser:
     def cdp(self):
         return self.sb.cdp
 
+    def js(self, code: str):
+        """Evaluate JavaScript. SeleniumBase's cdp.evaluate rewrites a last line starting with
+        'return ' (it strips the word), which breaks multi-line IIFEs; a trailing ';' line avoids it."""
+        return self.cdp.evaluate(code.strip() + "\n;")
+
+    def page_error(self) -> str:
+        """Chromium's own error page (no network, DNS, connection reset): returns e.g. 'ERR_INTERNET_DISCONNECTED'."""
+        url = self.cdp.get_current_url() or ""
+        html = self.js("(() => (document.documentElement && document.documentElement.innerHTML || '').slice(0, 400000))()") or ""
+        if url.startswith("chrome-error://") or ("neterror" in html and "ERR_" in html):
+            import re
+            m = re.search(r"(?:net::)?(ERR_[A-Z_]+)", html)
+            return m.group(1) if m else "ERR_UNKNOWN"
+        return ""
+
+    def open(self, url: str, settle: float = 0.0, retries: int = 2) -> None:
+        """Navigate; on a Chromium error page wait and retry, then raise PageLoadError.
+        A failed load must never be mistaken for 'no offers'."""
+        for attempt in range(retries + 1):
+            self.cdp.open(url)
+            if settle:
+                time.sleep(settle)
+            err = self.page_error()
+            if not err:
+                return
+            print(f"*** page load failed ({err}) for {url[:80]}; retry {attempt + 1}/{retries} ***", flush=True)
+            time.sleep(20 * (attempt + 1))
+        raise PageLoadError(f"{err} {url}")
+
     def text(self) -> str:
         return self.cdp.evaluate("document.body ? document.body.innerText : ''") or ""
 
@@ -63,10 +96,14 @@ class Browser:
         body = self.text().lower()[:5000]
         if any(m in body for m in BLOCK_TEXT_MARKERS):
             return True
-        has_recaptcha = self.cdp.evaluate(
-            "!!document.querySelector('iframe[src*=\"recaptcha\"], iframe[src*=\"challenges.cloudflare\"]')"
+        # only a *visible*, sizeable challenge counts (sites embed invisible reCAPTCHA iframes routinely)
+        has_challenge = self.cdp.evaluate(
+            "(() => { for (const f of document.querySelectorAll('iframe[src*=\"recaptcha\"], "
+            "iframe[src*=\"challenges.cloudflare\"], iframe[src*=\"hcaptcha\"]')) { const r = f.getBoundingClientRect();"
+            " if (r.width > 200 && r.height > 60 && getComputedStyle(f).visibility !== 'hidden') return true; }"
+            " return false; })()"
         )
-        return bool(has_recaptcha)
+        return bool(has_challenge)
 
     def wait_for_human_if_blocked(self, check: Callable[[], bool] | None = None) -> bool:
         """If a block page is showing, alert and poll until it clears. Returns False on timeout."""

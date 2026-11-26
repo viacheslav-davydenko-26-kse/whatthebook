@@ -156,5 +156,33 @@ def eval_identify(src: Path, groundtruth: Path = Path("tests/groundtruth.yaml"),
     typer.echo(json.dumps(res["summary"], indent=1, ensure_ascii=False))
 
 
+@app.command("spike-screens")
+def spike_screens(books_file: Path = Path("tests/m2_books.yaml"), out: Path = Path("output/spikes/m2"),
+                  sites: str = typer.Option("abebooks,amazon,ebay,worldofbooks,thriftbooks"),
+                  only: str = typer.Option("", help="comma-separated book keys")):
+    """M2 spike: cheapest used offer per site for each book, cleaned screenshot + automatic checks."""
+    from .browser import open_browser
+    from .sites.base import SpikeBook
+    from .stages.capture import capture_site, write_csv
+    cfg, _ = _ctx()
+    books = [SpikeBook(**b) for b in yaml.safe_load(books_file.read_text())["books"]]
+    if only:
+        books = [b for b in books if b.key in only.split(",")]
+    out.mkdir(parents=True, exist_ok=True)
+    raw = cfg.work_dir / "raw" / "sites"
+    raw.mkdir(parents=True, exist_ok=True)
+    rows = []
+    with open_browser(cfg) as br:
+        for b in books:
+            for slot, s in enumerate(sites.split(","), 1):
+                r = capture_site(br, s, b, out, slot, raw)
+                rows.append(r)
+                write_csv(rows, out / "checks.csv")
+                typer.echo(f"{b.key:9} {r['site']:15} {r['status']:13} {r['price']} {r['currency']} "
+                           f"cond={r['condition'][:20]!r} seen={r['offers_seen']} ok={r['offers_ok']} "
+                           f"view[p={r['price_in_view']} t={r['title_in_view']} l={r['logo_in_view']} "
+                           f"o={r['no_overlay']} c={r['no_captcha']} e={r.get('edition_ok', '')}] {r['rejected_examples'][:120]}")
+
+
 if __name__ == "__main__":
     app()

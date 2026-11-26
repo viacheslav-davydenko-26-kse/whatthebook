@@ -1,0 +1,23 @@
+# M2 screenshot spike: 3 identified books (from the M1 dev/held-out sets), edition pinned by ISBN.
+books:
+  - key: davis
+    title: "The Problem of Slavery in the Age of Revolution, 1770-1823"
+    author: David Brion Davis
+    isbn: "9780195126716"
+    isbn10: "0195126718"
+    publisher: Oxford University Press
+    year: 1999
+  - key: snowball
+    title: "The Snowball: Warren Buffett and the Business of Life"
+    author: Alice Schroeder
+    isbn: "9780553805093"
+    isbn10: "0553805096"
+    publisher: Bantam
+    year: 2008
+  - key: hanley
+    title: "Our Great Purpose: Adam Smith on Living a Better Life"
+    author: Ryan Patrick Hanley
+    isbn: "9780691179445"
+    isbn10: "0691179441"
+    publisher: Princeton University Press
+    year: 2019

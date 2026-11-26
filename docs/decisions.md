@@ -26,6 +26,8 @@
 | Claim extraction | Free rules parser (rules-v2) over the AI Overview and match titles, checked against Open Library. Google AI Mode is unreliable (throttled after one answer). Haiku adapter kept but off (owner: stay free). |
 | Shop links from Lens | Lens gives listing links on ≥3 target sites for 10/12 photos (never World of Books). They are used as **leads** for the offers stage and must pass the same edition, condition, format and storefront checks; otherwise the site is searched directly. |
 | Google Books | The keyless quota is shared and exhausted; it needs a free API key (Google Cloud project). Open Library alone is used until then. |
+| Delivery location (ship-to) | First "Ukraine as detected" (2026-11-26). After the probe (AbeBooks 0/55 used listings ship to UA; eBay 0 results for 3 books), the owner chose **"ignore shipping"**: the browser keeps the detected location, and the cheapest used offer counts whether or not it ships to Ukraine. Shipping cost is never included. A screenshot may show the site's "doesn't ship to Ukraine" note; that's accepted. Per site: eBay hides non-shipping items, so its search is widened to worldwide item location; Amazon only lists offers that ship to the current address (accepted subset). |
+| M2 pass bar | Approved as proposed (2026-11-26). |
 | gt07 label | Owner unsure whether #48 is FSG 1983 or Aventura 1984; publisher and year are not scored. |
 
 ## Alternatives considered

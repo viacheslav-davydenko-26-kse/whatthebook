@@ -12,7 +12,36 @@ The status of each site as of the 2026-11-26 probe, using a plain HTTP GET with 
 
 Requests in the probe left through EU edge nodes (PRG, VIE, WAW), so sites may localise prices or show "doesn't ship to" notices. The storefront and currency are pinned in `config.toml`; a page shown in a different currency fails the `price_matches` check.
 
-## Per-site checklist (filled in during M2)
+## Browser probe (2026-11-26, ISBN 9780195126716, real Chromium)
+| Site | Loads in browser | Ship-to detected | Popups to clear | Notes |
+|---|---|---|---|---|
+| AbeBooks | yes | Ukraine (USD) | — | search by ISBN works |
+| Amazon | yes | Ukraine | — | product page `/dp/<ISBN-10>` |
+| eBay | yes (no Akamai block) | UKR 01001 | Google sign-in overlay, large ad | 0 used results that ship to Ukraine for this ISBN |
+| World of Books | yes | — (GBP) | cookie banner | search found the book (£45.99) |
+| ThriftBooks | yes | — | cookie banner | ISBN search redirects straight to the item page |
+
+### Availability with ship-to Ukraine (2026-11-26)
+| Book (ISBN) | AbeBooks used: total / ship to UA | eBay used results (ship to UA) | Amazon AOD used |
+|---|---|---|---|
+| Davis, Problem of Slavery… Revolution (9780195126716) | 9 / 0 | 0 | Used–Very Good $24.95 + $60.44 delivery |
+| Schroeder, The Snowball (9780553805093) | 30 / 0 | 0 | not probed |
+| Hanley, Our Great Purpose (9780691179445) | 16 / 0 | 0 | not probed |
+
+Useful structure found: AbeBooks `data-test-id` hooks (`listing-title-link`, `listing-price`, `listing-condition`); a "doesn't ship to <country>" note per listing. Amazon AOD panel: `/dp/<ISBN-10>?aod=1&condition=used`, sorted by price + delivery. ThriftBooks: JSON-LD `offers` with `itemCondition`, `price`, `gtin13`. World of Books: product cards carry `data-ean` and `data-product-url`. SeleniumBase `cdp.evaluate` needs IIFE-wrapped scripts.
+
+## Implementation notes (M2, see src/whatthebook/sites/)
+| Site | Search | Offer data | Screenshot page | Gotchas |
+|---|---|---|---|---|
+| AbeBooks | `SearchResults?isbn=…&sortby=17&n=100121503` (used, lowest price) | `data-test-id` listing hooks; "doesn't ship to <country>" note per listing | item page (BookDetailsPL) | — |
+| Amazon | `/dp/<ISBN-10>?aod=1&condition=used` | all-offers panel `#aod-offer`; price from `.a-offscreen`, else whole + fraction | product page with the panel open, offer scrolled into view | panel may not open (click `#aod-ingress-link`; never use the buy box); address popover "Dismiss"; never click "Close" |
+| eBay | plain `/sch/i.html?_nkw=<ISBN>&_sop=15` (category/condition URL filters returned 0) | `li.s-card`; condition read from card text; skip below "Results matching fewer words" | item page `/itm/` | hide "People who viewed…/Similar items" by heading (a generic carousel rule hid the cover) |
+| World of Books | `/en-gb/search?q=<ISBN>` | cards with `data-ean`, `data-product-url`; product page shows one condition | product page | often new-only or no results; cookie banner "Reject All"; sticky Shopify header |
+| ThriftBooks | `/browse/?b.search=<ISBN>` (redirects to item) | condition buttons `button[role=radio][class*=conditionOption]` (JSON-LD misses conditions) | item page with the condition selected and verified | redirect may land on **another edition**; ISBN-on-page check; switch via offer URL (unreliable) |
+
+SeleniumBase `cdp.evaluate` strips `return ` from the last line of a script; use `Browser.js()` (adds a trailing `;` line).
+
+## Per-site checklist (original plan)
 
 For each site:
 

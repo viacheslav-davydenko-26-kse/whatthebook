@@ -8,7 +8,7 @@ Update this file at the end of every work session and milestone. A new session s
 |---|---|---|
 | M0 Setup | done | initial commit 4688fcf |
 | M1 Spike: identification | **done** (2026-11-26) | Free method: Lens + English text query + rules-v2 parser + Open Library. Dev 10/10, held-out 11/11 work; 0 confident-wrong after fixes; edition is Google's guess → most rows flagged "verify edition". Report: docs/spikes/m1-identification.md |
-| M2 Spike: screenshots | next | Use Lens shop links as leads (10/12 photos have ≥3 target sites; never World of Books), else site search | |
+| M2 Spike: screenshots | **done** (2026-11-26) | Run 5: 10/15 clean by visual audit (11/15 automatic); every site ≥1; 0 captchas. Fixed 6 issues found by the visual audit (incl. a wrong-edition page, now caught by an ISBN-on-page check). Open: ThriftBooks edition pinning; 'cheapest' not machine-verified. Report: docs/spikes/m2-screenshots.md |
 | M3 Identify all | not started | |
 | M4 Offers + capture | not started | |
 | M5 Drive + export | not started | needs a Google Cloud project + OAuth client (owner has none yet) |
@@ -21,4 +21,4 @@ Update this file at the end of every work session and milestone. A new session s
 - Photos #48 and #60: which edition is physically owned is unknown (not scored).
 
 ## Next step
-M2: 3 identified books × 5 sites; offers from Lens links (checked) or site search; clean screenshots with DOM checks. Report under output/spikes/m2/ and docs/spikes/.
+M3: identify all 75 photos (Lens + English query → rules → Open Library → review queue ≤15). Before that, owner review of the M2 screenshots in output/spikes/m2/run5/ is welcome.
