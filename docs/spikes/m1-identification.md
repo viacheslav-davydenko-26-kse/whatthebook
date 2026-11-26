@@ -122,3 +122,5 @@ The evaluator now counts a confident (auto) wrong **edition** as a high-confiden
 \*Seen once the fixes were made; the first held-out score was 10/11, 5/8, 1 high-confidence wrong.
 
 **M1 verdict: pass** (owner decision 2026-11-26: fix, then move on to screenshots).
+
+**Re-verified 2026-11-26** after two later fixes: the evaluator no longer accepts a title fragment ("The"), and an overview title keeps only the first of bracketed alternatives (gt04 "Werke [or Werke in vier Bänden]" → "Werke"). Offline re-score: dev 10/10, 8/8, 5/5, 0 high-confidence wrong; held-out (seen) 11/11, 7/7, 4/4, 0. Only the gt04 title changed.

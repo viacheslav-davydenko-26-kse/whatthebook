@@ -307,6 +307,15 @@ def _original_script(author: str, context: str, match_author: str) -> str:
     return match_author or author
 
 
+# "Werke [or Werke in vier Bänden]": Google offers alternative titles; keep the first one
+TITLE_ALTERNATIVE = re.compile(r"\s*\[\s*(?:or|oder|ou|lub|або|чи|или)\b[^\]]*\]", re.I)
+
+
+def strip_title_alternatives(title: str) -> str:
+    """Drop parenthetical notes and bracketed "[or …]" alternatives from an overview title field."""
+    return TITLE_ALTERNATIVE.sub("", re.sub(r"\s*\([^)]*\)", "", title)).strip()
+
+
 def rules_claim(lens: LensResult) -> Claim:
     c = Claim(sources=["rules"])
     lead, kv_lines = overview_core(lens.ai_overview or "")
@@ -319,7 +328,7 @@ def rules_claim(lens: LensResult) -> Claim:
     lead_title = ld.get("title", "")
     if CYRILLIC.search(lead):  # the English lead patterns don't apply; use the quoted title
         lead_title = quoted.group(1) if quoted else ""
-    c.title = (re.sub(r"\s*\([^)]*\)", "", kv.get("title", "")).strip() or lead_title
+    c.title = (strip_title_alternatives(kv.get("title", "")) or lead_title
                or (quoted.group(1) if quoted else "") or mt).strip(" .«»„“”\"")
     # author priority: single Author key > lead > editor/coordinator if many authors > matches
     authors_list = split_names(kv.get("authors", ""))

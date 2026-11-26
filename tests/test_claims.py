@@ -1,7 +1,8 @@
 import json
 from pathlib import Path
 
-from whatthebook.claims import aimode_claim, name_tail, parse_lead, rules_claim, split_match_title
+from whatthebook.claims import (aimode_claim, name_tail, parse_lead, rules_claim, split_match_title,
+                                 strip_title_alternatives)
 from whatthebook.models import LensResult
 from whatthebook.stages.lens import extract_ai_overview, parse_match_lines
 
@@ -62,3 +63,10 @@ def test_aimode_claim_splits_stray_volume():
     assert c.author == "Heinrich Heine" and c.multi_object
     assert any(o.author == "Eduard Mörike" for o in c.others)
     assert "1-3" in c.volumes and "10-12" in c.volumes
+
+
+def test_strip_title_alternatives():
+    assert strip_title_alternatives("Werke [or Werke in vier Bänden]") == "Werke"
+    assert strip_title_alternatives("Mała apokalipsa (Polish edition)") == "Mała apokalipsa"
+    # editor-supplied brackets that are not alternatives stay
+    assert strip_title_alternatives("[Gedichte] Ausgewählte Werke") == "[Gedichte] Ausgewählte Werke"

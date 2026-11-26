@@ -22,7 +22,7 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 
 ## 2 candidates
 - Build a **Claim** (title, author, publisher, year, volumes, language):
-  - from the AI Overview's lead sentence ("This is *X* by *Y*") and its `Key: value` lines;
+  - from the AI Overview's lead sentence ("This is *X* by *Y*") and its `Key: value` lines; a `Title:` value loses `( … )` notes and bracketed alternatives ("Werke [or Werke in vier Bänden]" → "Werke"), while other brackets stay;
   - otherwise from the most-supported match title, cleaned of shop noise ("eBook", "Paperback", "… book by …", ISBNs).
 - **Language:** detected on the claim title plus the agreeing cleaned match titles (short titles alone are ambiguous; author names are stripped because they bias detection). Undecided means empty, and resolve falls back to the catalogue language.
 - Query Open Library `search.json` (with User-Agent and the contact email from config), then Google Books `volumes?q=`. Collect the top N editions.
