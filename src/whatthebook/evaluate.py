@@ -9,7 +9,7 @@ import yaml
 
 from .models import Book
 from .stages.resolve import _publisher_match
-from .textutil import author_match, title_sim
+from .textutil import author_match, fold, title_sim
 
 
 def evaluate(books: list[Book], gt_file: Path, out_dir: Path, extra: dict | None = None) -> dict:
@@ -21,8 +21,10 @@ def evaluate(books: list[Book], gt_file: Path, out_dir: Path, extra: dict | None
         bks = {by_photo[p].id: by_photo[p] for p in item["photos"] if p in by_photo}
         book = by_photo.get(item["photos"][0])
         grouped = len(bks) == 1 and len(item["photos"]) == sum(p in by_photo for p in item["photos"])
+        # token_set_ratio scores a fragment ("The") as 100, so also require a title of comparable length
         work_ok = bool(book) and author_match(book.author, item["author"]) and \
-            title_sim(book.title, item["title"]) >= 85 and book.language == item["language"]
+            title_sim(book.title, item["title"]) >= 85 and \
+            len(fold(book.title)) >= len(fold(item["title"])) / 2 and book.language == item["language"]
         pub_ok = None
         if item.get("publisher"):
             n_pub_scored += 1

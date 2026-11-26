@@ -30,7 +30,7 @@ Both spikes passed their owner-approved bars. The riskiest assumptions are now t
    - scoring, grouping of photos into books, edition choice, confidence;
    - evaluator;
    - all with a SQLite cache.
-3. **Run 1 failed the bar** (5/10 work, 1 confident-wrong, 0/2 sets merged), even though the Lens evidence held the right work for 9/10. The failures were in my text parser, not in Lens.
+3. **Run 1 failed the bar** (4/10 work, 2 confident-wrong, 0/2 sets merged; first reported as 5/10 and 1 before an evaluator fix), even though the Lens evidence held the right work for all 10. The failures were in my text parser, not in Lens.
 4. **Compared methods**, at the owner's request:
    - rules-v2 parser on plain Lens;
    - Lens plus a text query ("Add to your search") in **Ukrainian** (the owner's idea) and in **English**;

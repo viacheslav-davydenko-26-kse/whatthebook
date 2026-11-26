@@ -7,33 +7,35 @@
 
 | Measure | Bar | Run 1 |
 |---|---|---|
-| Correct author + title + language | ≥ 8/10 | **5/10** |
+| Correct author + title + language | ≥ 8/10 | **4/10** (first reported as 5/10; see note) |
 | Correct publisher / edition | ≥ 6/10 | **4/9** scored |
 | Year correct (informational) | — | 4/6 scored |
-| High-confidence wrong answers | 0 | **1** (gt09: author set to the publisher, status `auto`) |
+| High-confidence wrong answers | 0 | **2**: gt09 (author set to the publisher) and gt01 (Routledge instead of University of Minnesota Press), both `auto` |
 | Sets merged (#27+#28, #39+#40) | 2/2 | **0/2** |
 | #48 / #56 kept apart | yes | yes |
 | Mörike split off | yes | no; the host photo went to review, but Mörike itself was never detected |
 | Captchas | — | 0 in 12 Lens queries (plus 4 probe queries) |
 | Lens time per photo | — | 67 s mean, including the 25–45 s pacing |
-| Books sent to review | ≤ 15/75 | 5 of 12 photos |
+| Books sent to review | ≤ 15/75 | 5 of 12 books |
+
+**Note (corrected 2026-11-26):** the first evaluator counted gt10 as correct although its title came out as "The" (`token_set_ratio` gives a one-word fragment a score of 100), and it did not count a confident wrong edition as a high-confidence error. Both rules are fixed in `evaluate.py`. Re-scoring every saved run with them changes only Run 1.
 
 ## Diagnosis
 
-The Lens evidence contained the right work for 9 of the 10 items. Most failures come from my parser for the AI Overview text and match titles, not from Lens:
+The Lens evidence contained the right work for all 10 items (rules-v2 later got 10/10 by re-parsing the same Lens output). Most failures come from my parser for the AI Overview text and match titles, not from Lens:
 
 | Item | What Lens gave | What went wrong |
 |---|---|---|
 | gt01 Jameson | AI Overview correct | Author kept the descriptor "Marxist literary critic … Jameson" (still scored correct). **Real edition issue:** the ISBN in a Lens result URL is the Routledge edition, but the photographed title page says University of Minnesota Press. |
 | gt03 Wajsbrot | No AI Overview; matches "Mann und Frau den Mond betrachtend: Roman : Wajsbrot, Cécile" | The consensus title picked a "Cecile wajsbrot – ZVAB" line. "Title : Author" splitting is missing. |
-| gt04/05 Hoffmann | "appears to show a four-volume set of works by … E.T.A. Hoffmann published by Insel" | Lead phrase "appears to show" not recognised, so the title fell back to a Wikisource line. Grouping failed as a result. |
+| gt04 Hoffmann | "appears to show a four-volume set of works by … E.T.A. Hoffmann published by Insel" | Lead phrase "appears to show" not recognised, so the title fell back to a Wikisource line. Grouping failed as a result. |
 | gt05 Heine | #39 had no AI Overview; the top match was "Heinrich Heines sämtliche Werke. 12 Bände in 4 Bänden"; #40 was correct | The consensus picked the wrong cluster. **Mörike is not visible in any Lens output**, so a stray volume in a spine photo can't be detected without OCR or an LLM. |
 | gt07 Minor Apocalypse | "a paperback copy of Tadeusz Konwicki's political satire novel A Minor Apocalypse (published by Aventura/Vintage…" | Possessive "X's … novel *Title*" form not parsed; publisher text not trimmed. |
 | gt09 Enciclopedia | Correct publisher, year and coordinator | Author picked up the publisher; it went to `auto` because confidence was high. A confident-wrong case. |
-| gt10 Taylor | "Publisher & Year: Clarendon Press, Oxford, 1954" | Combined key not parsed; a comma inside the parenthesis cut the author; title came out as "The". |
+| gt10 Taylor | "Publisher & Year: Clarendon Press, Oxford, 1954" | Combined key not parsed; a comma inside the parenthesis cut the author; title came out as "The" (first scored correct by mistake). |
 
 ## Interpretation
-- **The hypothesis holds.** Lens identifies these books well: 0 captchas, and the right work was present for 9/10, including German, Polish and Romanian ones.
+- **The hypothesis holds.** Lens identifies these books well: 0 captchas, and the right work was present for 10/10, including German, Polish and Romanian ones.
 - **The bar failed because of fixable text-parsing bugs** (generic patterns, not label-specific tuning).
 - **Two real limits of the free method:**
   1. ISBNs in Lens result URLs may belong to a *different* edition (gt01). They can't be trusted for the edition unless the publisher agrees with the photo.
@@ -53,7 +55,7 @@ The owner asked to try different extraction methods, including a text query type
 
 | Method | Google requests per photo | AI Overview present | Author+title+lang | Publisher | Year | High-conf. wrong | Sets merged | Mörike | To review | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Run 1: v1 parser, plain Lens | 2 | 9/12 | 5/10 | 4/9 | 4/6 | 1 | 0/2 | not seen | 5 | free |
+| Run 1: v1 parser, plain Lens | 2 | 9/12 | 4/10 | 4/9 | 4/6 | 2 | 0/2 | not seen | 5 | free |
 | rules-v2, plain Lens | 2 | 9/12 | **10/10** | 7/9 | 5/6 | **0** | **2/2** | host → review | 4 | free |
 | rules-v2, Lens + Ukrainian query | 2 | 12/12 | **10/10** | **8/9** | 5/6 | **0** | **2/2** | host → review | 3 | free |
 | rules-v2, Lens + English query | 2 | 12/12 | **10/10** | **8/9** | 5/6 | **0** | **2/2** | host → review | 3 | free |

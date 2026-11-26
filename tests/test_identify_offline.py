@@ -127,3 +127,16 @@ def test_detected_language_does_not_override_catalogue():
     ev.ident.claim.publisher = "Liberty Fund"
     book = resolve_group([ev], {})
     assert book.language == "en"
+
+
+def test_evaluate_rejects_title_fragment(tmp_path):
+    from whatthebook.evaluate import evaluate
+    from whatthebook.models import Book
+    gt = tmp_path / "gt.yaml"
+    gt.write_text("items:\n  - id: t1\n    photos: [a.jpg]\n    author: A. J. P. Taylor\n"
+                  "    title: The Struggle for Mastery in Europe 1848-1918\n    language: en\n")
+    frag = Book(id="b1", photo_ids=["p1"], photo_names=["a.jpg"], author="A. J. P. Taylor",
+                title="The", language="en")
+    assert evaluate([frag], gt, tmp_path)["summary"]["work_correct"] == 0
+    full = frag.model_copy(update={"title": "The Struggle for Mastery in Europe 1848–1918"})
+    assert evaluate([full], gt, tmp_path)["summary"]["work_correct"] == 1
