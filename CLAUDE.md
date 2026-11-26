@@ -30,6 +30,8 @@ uv run wtb --offline ...         # replay from cache, no browser
 
 ## Docs (read on demand)
 - `docs/status.md`: **read first**; milestone progress, open items, next step.
+- `docs/milestones-1-2-conclusion.md`: what was done and learned in M1–M2, open issues; read before M3+.
+- `docs/spikes/`: full M1/M2 spike reports with numbers and audit findings.
 - `docs/overview.md`: goal, scope, key rules from the owner's notes.
 - `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
 - `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.
@@ -38,5 +40,5 @@ uv run wtb --offline ...         # replay from cache, no browser
 - `docs/stages/offers-capture.md`: offer search and filtering, screenshot cleaning and checks.
 - `docs/stages/upload-export.md`: Drive OAuth upload and the Excel writer.
 - `docs/sites.md`: per-site storefronts, protection seen, selectors.
-- `docs/testing.md`: test strategy, ground-truth set (labels need owner confirmation).
+- `docs/testing.md`: test strategy, ground-truth sets (dev + held-out, owner-confirmed).
 - `docs/roadmap.md`: milestones and pass bars.
