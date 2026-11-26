@@ -30,6 +30,14 @@
 | M2 pass bar | Approved as proposed (2026-11-26). |
 | gt07 label | Owner unsure whether #48 is FSG 1983 or Aventura 1984; publisher and year are not scored. |
 
+## M3 review decisions (2026-11-26)
+
+| Topic | Decision |
+|---|---|
+| Exceptions | Books the owner can't settle from the photos are **exceptions**: kept out of pricing and stored for research by hand or for more photos later. Status `exception`, review action `exception`; listed in `output/m3/exceptions.csv` and, at export (M5), on their own sheet `винятки`. |
+| M3 review queue | Jameson vol. 2: accept. Carsten: accept, after "better research": the owner confirmed that ISBN 9780520020849 (University of California Press 1972) is right and asked for the pipeline to find it, not for a hand override. Bucknell Review 1970 (journal issue), Hoffmann *Werke* (set), Heine *Sämtliche Werke* (set) and the stray Mörike volume: exceptions. |
+| Review actions | Only `accept`, `override`, `reject`, `add` and `exception` are read; free text in `action` is an error (the owner's free-text answers were mapped after asking, with the original words kept in `note`). |
+
 ## Alternatives considered
 
 | Option | Verdict | Why |

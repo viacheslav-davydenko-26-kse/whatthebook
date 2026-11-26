@@ -37,11 +37,11 @@ Book                               (one catalogue row)
   edition_key   chosen Candidate's edition key, if any
   confidence    0–1
   reasons[]     human-readable scoring trail
-  status        auto | auto_flagged | pending_review | accepted | rejected
+  status        auto | auto_flagged | pending_review | accepted | rejected | exception
   quantity      copies, default 1
 
 ReviewDecision
-  book_id, action (accept | override | reject | add), overrides{field: value}, photos[] (for add), note, decided_at
+  book_id, action (accept | override | reject | add | exception), overrides{field: value}, photos[] (for add), note, decided_at
 
 Offer                              (≤1 kept per Book × site)
   book_id, site, url
@@ -82,6 +82,7 @@ Sheets:
 - `Каталог`: books with at least one price.
 - `нема пропозицій`: books with no offers on any site (blocked sites don't count as "no offers").
 - `перевірка`: books still pending review or rejected.
+- `винятки`: exceptions kept out of pricing (sets, journal issues, stray volumes) for research by hand or more photos later.
 - `meta`: run date, ECB rates used, pipeline version, counts.
 
 In legacy data, a bare number with no currency means UAH.

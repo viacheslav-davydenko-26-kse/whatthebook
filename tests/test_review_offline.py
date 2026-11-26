@@ -96,3 +96,34 @@ def test_unknown_language_goes_to_review():
     book, _ = resolve_groups([ev], {})[0]
     assert book.language == ""
     assert book.status == "pending_review" and "language unknown" in book.reasons
+
+
+def test_exception_action_keeps_books_out_and_can_add(tmp_path):
+    pairs = resolve_groups([_ev("h.jpg", 1, "Sämtliche Werke", "Heinrich Heine")], {})
+    path = tmp_path / "review.xlsx"
+    export_review(pairs, path)
+    wb = load_workbook(path)
+    ws = wb["review"]
+    col = {c.value: i + 1 for i, c in enumerate(ws[1])}
+    ws.cell(row=2, column=col["action"], value="exception")
+    for k, v in {"photos": "h.jpg", "action": "exception", "author": "Eduard Mörike", "title": "Werke"}.items():
+        ws.cell(row=3, column=col[k], value=v)
+    wb.save(path)
+    store = Store(tmp_path / "state.db")
+    import_review(path, store)
+    books = apply_decisions([b for b, _ in pairs], store)
+    assert [b.status for b in books] == ["exception", "exception"]
+    assert books[1].author == "Eduard Mörike"
+
+
+def test_free_text_action_is_rejected(tmp_path):
+    pairs = resolve_groups([_ev("y.jpg", 50, "Something", "Someone")], {})
+    path = tmp_path / "review.xlsx"
+    export_review(pairs, path)
+    wb = load_workbook(path)
+    ws = wb["review"]
+    col = {c.value: i + 1 for i, c in enumerate(ws[1])}
+    ws.cell(row=2, column=col["action"], value="research more")
+    wb.save(path)
+    with pytest.raises(ValueError, match="unknown action"):
+        import_review(path, Store(tmp_path / "state.db"))

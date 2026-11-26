@@ -166,6 +166,20 @@ def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:
 
     # ---- work identity ----
     title = claim.title or (cand.title if cand else "")
+    no_overview = not any(e.lens.ai_overview for e in g)
+    if no_overview and cand and title:
+        # Without an AI overview the claim title comes from shop match titles and can be a fragment of
+        # another listing ("Central Europe /" for "Revolution in Central Europe, 1918-1919", M3). Use the
+        # catalogue title when it contains the fragment, the author agrees and Lens matches support it.
+        full = _cand_title(cand)
+        frag, whole = set(fold(title).split()), set(fold(full).split())
+        supported = sum(1 for e in g for m in e.lens.matches if title_exact_sim(m.title, full) >= 80)
+        if frag and frag < whole and claim.author and any(author_match(a, claim.author) for a in cand.authors) \
+                and supported >= 2:
+            reasons.append(f"title from catalogue (Lens title was a fragment: {title!r})")
+            title = full
+            author = cand.authors[0] if cand.authors else claim.author
+            claim = claim.model_copy(update={"title": full, "author": author})
     author = claim.author or (cand.authors[0] if cand and cand.authors else "")
     # An explicit language (stated by Lens) wins; otherwise a matching catalogue record's language beats
     # a guess from the title ("Lectures on Rhetoric and Belles Lettres" is not French).
@@ -206,6 +220,25 @@ def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:
         if c.year:
             year_sources.append((f"isbn {c.isbns[0]}", c.year))
         isbn = isbn or c.isbns[0]
+    if not claim.publisher and not isbn:
+        # No publisher stated anywhere: take the edition whose ISBN appears in the most Lens result URLs
+        # (a unique maximum only). Still Google's choice from the photo, so the year stays uncertain.
+        from ..textutil import isbns_in_url
+        hits: dict[str, tuple[int, Candidate]] = {}
+        for c in isbn_cands:
+            if score_candidate(c, claim) < 0.75:
+                continue
+            i = c.via.split(":", 1)[1]
+            n = sum(1 for e in g for u in e.lens.urls if i in isbns_in_url(u))
+            hits[i] = (n, c)
+        ranked = sorted(hits.values(), key=lambda x: -x[0])
+        if ranked and ranked[0][0] >= 2 and (len(ranked) == 1 or ranked[0][0] > ranked[1][0]):
+            n, c = ranked[0]
+            isbn, publisher = c.isbns[0], c.publisher
+            if c.year:
+                year_sources.append((f"isbn {isbn}", c.year))
+            evidence.append(f"ISBN {isbn} seen in {n} Lens result URLs (most frequent edition): {c.publisher}")
+            reasons[:] = [r for r in reasons if f"(ISBN {isbn})" not in r]
     for c in all_cands:
         if c.via.startswith("lens-isbn:") or not c.year or score_candidate(c, claim) < 0.8:
             continue

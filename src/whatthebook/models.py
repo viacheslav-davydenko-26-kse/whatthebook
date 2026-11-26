@@ -106,7 +106,7 @@ class Book(BaseModel):
     edition_evidence: list[str] = Field(default_factory=list)
     confidence: float = 0.0
     reasons: list[str] = Field(default_factory=list)
-    status: Literal["auto", "auto_flagged", "pending_review", "accepted", "rejected"] = "pending_review"
+    status: Literal["auto", "auto_flagged", "pending_review", "accepted", "rejected", "exception"] = "pending_review"
     quantity: int = 1
 
 
@@ -114,7 +114,9 @@ class ReviewDecision(BaseModel):
     """A human decision on a book from the review queue (work/review.xlsx)."""
 
     book_id: str
-    action: Literal["accept", "override", "reject", "add"]  # add: a book the pipeline missed (stray volume)
+    # add: a book the pipeline missed (stray volume); exception: kept out of pricing for research by hand
+    # or more photos later (owner, 2026-11-26); on a row without book_id it adds the book as an exception
+    action: Literal["accept", "override", "reject", "add", "exception"]
     photos: list[str] = Field(default_factory=list)  # for "add": photo file names showing the book
     overrides: dict[str, str | int | bool | None] = Field(default_factory=dict)
     note: str = ""

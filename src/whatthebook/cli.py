@@ -158,7 +158,8 @@ def _resolve_all_photos(src: Path, offline: bool) -> tuple:
     from .stages.review import apply_decisions
     cfg, store, evs, pairs, missing = _identify(src, None, offline, "rules", "en", keep_missing=True)
     books = apply_decisions([b for b, _ in pairs], store)
-    pairs = list(zip(books, [g for _, g in pairs]))
+    groups = [g for _, g in pairs]
+    pairs = [(b, groups[i] if i < len(groups) else []) for i, b in enumerate(books)]  # added books: no evidence
     store.put_json("_all", BOOKS_STAGE, BOOKS_VERSION, [b.model_dump(mode="json") for b in books])
     return cfg, store, pairs, missing
 
@@ -178,6 +179,13 @@ def _write_books_report(pairs, out: Path) -> dict:
                         b.year or "", b.year_certain, b.isbn, " ".join(b.photo_names), " | ".join(b.reasons)])
     (out / "books.json").write_text(json.dumps([b.model_dump(mode="json") for b in books], indent=1,
                                                ensure_ascii=False))
+    with (out / "exceptions.csv").open("w", newline="") as f:  # kept out of pricing (owner, 2026-11-26)
+        w = csv.writer(f)
+        w.writerow(["book_id", "author", "title", "volumes", "language", "publisher", "year", "photos", "reasons"])
+        for b in books:
+            if b.status == "exception":
+                w.writerow([b.id, b.author, b.title, b.volumes, b.language, b.publisher, b.year or "",
+                            " ".join(b.photo_names), " | ".join(b.reasons)])
     photos = {n for b in books for n, i in zip(b.photo_names, b.photo_ids) if "#" not in i}
     summary = {"books": len(books), "photos_covered": len(photos),
                "status": dict(Counter(b.status for b in books)),
@@ -222,8 +230,9 @@ def review_import(path: Path | None = None, src: Path = Path(".local/assets/book
     ds = import_review(path, store)
     typer.echo(f"imported {len(ds)} decisions: " + ", ".join(f"{d.book_id}={d.action}" for d in ds))
     _, _, pairs, _ = _resolve_all_photos(src, True)
-    left = sum(b.status == "pending_review" for b, _ in pairs)
-    typer.echo(f"{left} books still pending review")
+    from collections import Counter
+    typer.echo(f"statuses now: {dict(Counter(b.status for b, _ in pairs))}")
+    _write_books_report(pairs, Path("output/m3"))
 
 
 @app.command()

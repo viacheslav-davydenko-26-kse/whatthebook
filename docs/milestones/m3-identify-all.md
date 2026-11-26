@@ -42,3 +42,12 @@ Review queue (5): Jameson vol. 2 (one volume of a set), *Bucknell Review* 1970 (
 - *Of Permanent Value*: title carries the 2004 edition name ("More in '04, California Edition"); edition unconfirmed.
 - Match-title fallback without an AI overview can pick a wrong work (Carsten); it went to review this time because there was no edition evidence.
 - The owner should fill in `work/review.xlsx` (5 rows) and run `wtb review import` before M4.
+
+## Owner review (2026-11-26)
+`wtb review import` of the owner's `work/review.xlsx` (the original is kept as `work/review.owner-original.xlsx`):
+- accepted: Jameson vol. 2; Carsten (after the pipeline fix below; the owner confirmed ISBN 9780520020849);
+- exceptions (not priced; research by hand or more photos later): *Bucknell Review* 1970, Hoffmann *Werke*, Heine *Sämtliche Werke*, plus the stray Mörike *Werke* volume added from the Heine photo.
+
+The owner asked for "better research" on Carsten rather than a hand fix. The resolver now replaces a fragment title with the catalogue title, and picks the most frequent Lens ISBN when no publisher is stated (see docs/stages/identification.md). This changed only the Carsten row out of 72.
+
+Final state: 73 books (incl. Mörike): 2 auto, 65 auto_flagged, 2 accepted, 4 exceptions, 0 pending review. 69 books go on to M4.

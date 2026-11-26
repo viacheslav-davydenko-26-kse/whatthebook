@@ -87,7 +87,7 @@ def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path) -> 
         cell.font = Font(bold=True)
         if h in EDIT_COLS:
             cell.fill = edit_fill
-    dv = DataValidation(type="list", formula1='"accept,override,reject,add"', allow_blank=True)
+    dv = DataValidation(type="list", formula1='"accept,override,reject,add,exception"', allow_blank=True)
     ws.add_data_validation(dv)
     thumbs = path.parent / "review_thumbs"
     widths = {"book_id": 14, "status": 14, "confidence": 10, "photos": 22, "thumbnail": 32,
@@ -145,15 +145,16 @@ def import_review(path: Path, store: Store) -> list[ReviewDecision]:
         action = (rec.get("action") or "").strip().lower()
         if not action:
             continue
-        if action not in ("accept", "override", "reject", "add"):
-            raise ValueError(f"{rec.get('book_id')}: unknown action {action!r}")
+        if action not in ("accept", "override", "reject", "add", "exception"):
+            raise ValueError(f"{rec.get('book_id')}: unknown action {action!r} "
+                             "(use accept, override, reject, add or exception)")
         overrides = {f: _coerce(f, rec.get(f)) for f in OVERRIDE_FIELDS}
         overrides = {k: v for k, v in overrides.items() if v is not None}
         photos = [x for x in str(rec.get("photos") or "").replace(",", " ").split() if x]
-        if action == "add":
+        if action == "add" or (action == "exception" and not rec.get("book_id")):
             # a new row (e.g. a stray volume in a spine photo): book_id blank, photos + author + title given
             if not (photos and overrides.get("title") and overrides.get("author")):
-                raise ValueError("action 'add' needs photos, author and title")
+                raise ValueError(f"action {action!r} on a new row needs photos, author and title")
             book_id = "manual-" + hashlib.sha256(
                 "|".join([*sorted(photos), overrides["author"], overrides["title"]]).encode()).hexdigest()[:8]
         elif not rec.get("book_id"):
@@ -179,8 +180,9 @@ def apply_decisions(books: list[Book], store: Store) -> list[Book]:
     for (data,) in rows:
         d = ReviewDecision.model_validate_json(data)
         b = Book(id=d.book_id, photo_ids=[by_name.get(n, n) + "#manual" for n in d.photos],
-                 photo_names=d.photos, confidence=1.0, status="accepted",
-                 reasons=["review: add" + (f" ({d.note})" if d.note else "")])
+                 photo_names=d.photos, confidence=1.0,
+                 status="exception" if d.action == "exception" else "accepted",
+                 reasons=[f"review: {d.action} (added)" + (f" ({d.note})" if d.note else "")])
         for k, v in d.overrides.items():
             setattr(b, k, v)
         if "year" in d.overrides and "year_certain" not in d.overrides:
@@ -196,6 +198,8 @@ def apply_decisions(books: list[Book], store: Store) -> list[Book]:
             continue
         if d.action == "reject":
             b.status = "rejected"
+        elif d.action == "exception":
+            b.status = "exception"  # not priced; listed for research by hand or more photos later
         else:
             for k, v in d.overrides.items():
                 setattr(b, k, v)
