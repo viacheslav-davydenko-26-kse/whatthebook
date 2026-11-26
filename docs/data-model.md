@@ -41,7 +41,7 @@ Book                               (one catalogue row)
   quantity      copies, default 1
 
 ReviewDecision
-  book_id, action (accept | override | reject), overrides{field: value}, note, decided_at
+  book_id, action (accept | override | reject | add), overrides{field: value}, photos[] (for add), note, decided_at
 
 Offer                              (≤1 kept per Book × site)
   book_id, site, url

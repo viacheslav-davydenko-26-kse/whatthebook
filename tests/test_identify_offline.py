@@ -140,3 +140,9 @@ def test_evaluate_rejects_title_fragment(tmp_path):
     assert evaluate([frag], gt, tmp_path)["summary"]["work_correct"] == 0
     full = frag.model_copy(update={"title": "The Struggle for Mastery in Europe 1848–1918"})
     assert evaluate([full], gt, tmp_path)["summary"]["work_correct"] == 1
+
+
+def test_empty_lens_result_is_not_ok():
+    from whatthebook.stages.lens import is_empty
+    assert is_empty(LensResult(photo_id="x"))
+    assert not is_empty(LensResult(photo_id="x", ai_overview="This is X by Y"))

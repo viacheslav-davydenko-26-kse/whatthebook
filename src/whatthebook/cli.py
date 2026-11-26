@@ -81,7 +81,9 @@ def aimode(src: Path, groundtruth: Path | None = typer.Option(None), redo: bool 
 
 
 def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = "rules",
-              lens_variant: str = ""):
+              lens_variant: str = "", keep_missing: bool = False):
+    """Candidates + resolve over cached Lens results. With `keep_missing`, a photo without a usable
+    Lens result becomes its own pending_review book instead of being skipped."""
     from .biblio.googlebooks import GoogleBooks
     from .biblio.http import CachedJSON
     from .biblio.openlibrary import OpenLibrary
@@ -89,7 +91,7 @@ def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = 
     from .stages import candidates as cand_stage
     from .stages import ingest as ingest_stage
     from .stages import lens as lens_stage
-    from .stages.resolve import evaluate_photo, resolve_all
+    from .stages.resolve import evaluate_photo, resolve_groups
     cfg, store = _ctx()
     email = cfg.section("openlibrary").get("contact_email", "")
     ua = "WhatTheBook/0.1" + (f" ({email})" if email else "")
@@ -105,6 +107,16 @@ def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = 
         lens = store.get(pid, lens_stage.stage_name(lens_variant), lens_stage.VERSION, LensResult)
         if not (photo and lens):
             missing.append(path.name)
+            if not (keep_missing and photo):
+                continue
+            row = store.db.execute("SELECT status, data FROM results WHERE item_id=? AND stage=?",
+                                   (pid, lens_stage.stage_name(lens_variant))).fetchone()
+            lens = LensResult.model_validate_json(row[1]) if row else \
+                LensResult(photo_id=pid, status="failed", error="no Lens result")
+            if lens.status == "ok":
+                lens.status = "failed"
+            evs.append(evaluate_photo(photo, lens, cand_stage.PhotoIdentification(
+                photo_id=pid, claim=cand_stage.Claim())))
             continue
         lens = lens_stage.reparse_offline(lens, cfg, lens_variant)  # parser fixes apply offline
         if method == "aimode":
@@ -119,8 +131,8 @@ def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = 
                                                      candidates=cand_stage.gather_candidates(other, lens, ol, gb))
             o_photo = photo.model_copy(update={"id": f"{pid}#{k + 1}"})
             evs.append(evaluate_photo(o_photo, lens, o_ident))
-    books = resolve_all(evs, cfg.section("identify"))
-    return cfg, store, evs, books, missing
+    pairs = resolve_groups(evs, cfg.section("identify"))
+    return cfg, store, evs, pairs, missing
 
 
 @app.command()
@@ -128,13 +140,113 @@ def identify(src: Path, groundtruth: Path | None = typer.Option(None), offline: 
              method: str = typer.Option("rules", help="claim extractor: rules | aimode | haiku | v1"),
              lens_variant: str = typer.Option("en", help="Lens cache variant: 'en' (default query), 'uk', or ''")):
     """Stages 2-3: candidates + resolve from cached Lens results."""
-    cfg, store, evs, books, missing = _identify(src, groundtruth, offline, method, lens_variant)
+    cfg, store, evs, pairs, missing = _identify(src, groundtruth, offline, method, lens_variant)
+    books = [b for b, _ in pairs]
     for b in books:
         store.put(b.id, "resolve", 1, b)
         typer.echo(f"{b.status:15} {b.confidence:.2f}  {b.author} · {b.title} · {b.language} · "
                    f"{b.publisher} · {b.year}{'' if b.year_certain else '?'}  [{', '.join(b.photo_names)}]")
     if missing:
         typer.echo(f"missing lens results: {missing}")
+
+
+BOOKS_STAGE, BOOKS_VERSION = "books", 1  # the current list of resolved books, stored under item "_all"
+
+
+def _resolve_all_photos(src: Path, offline: bool) -> tuple:
+    """Candidates + resolve over every photo in `src`; review decisions applied; books cached."""
+    from .stages.review import apply_decisions
+    cfg, store, evs, pairs, missing = _identify(src, None, offline, "rules", "en", keep_missing=True)
+    books = apply_decisions([b for b, _ in pairs], store)
+    pairs = list(zip(books, [g for _, g in pairs]))
+    store.put_json("_all", BOOKS_STAGE, BOOKS_VERSION, [b.model_dump(mode="json") for b in books])
+    return cfg, store, pairs, missing
+
+
+def _write_books_report(pairs, out: Path) -> dict:
+    import csv
+    import json
+    from collections import Counter
+    out.mkdir(parents=True, exist_ok=True)
+    books = [b for b, _ in pairs]
+    with (out / "books.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["book_id", "status", "confidence", "author", "title", "volumes", "language",
+                    "publisher", "year", "year_certain", "isbn", "photos", "reasons"])
+        for b in books:
+            w.writerow([b.id, b.status, b.confidence, b.author, b.title, b.volumes, b.language, b.publisher,
+                        b.year or "", b.year_certain, b.isbn, " ".join(b.photo_names), " | ".join(b.reasons)])
+    (out / "books.json").write_text(json.dumps([b.model_dump(mode="json") for b in books], indent=1,
+                                               ensure_ascii=False))
+    photos = {n for b in books for n, i in zip(b.photo_names, b.photo_ids) if "#" not in i}
+    summary = {"books": len(books), "photos_covered": len(photos),
+               "status": dict(Counter(b.status for b in books)),
+               "lens_failed": sorted({e.photo.name for _, g in pairs for e in g if e.lens.status != "ok"})}
+    (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    return summary
+
+
+@app.command()
+def resolve(src: Path, offline: bool = False, out: Path = Path("output/m3")):
+    """Stages 2-3 for every photo: candidates + resolve (+ cached review decisions); writes books.csv."""
+    import json
+    cfg, store, pairs, missing = _resolve_all_photos(src, offline)
+    for b, _ in pairs:
+        typer.echo(f"{b.status:15} {b.confidence:.2f}  {b.author} · {b.title} · {b.language} · "
+                   f"{b.publisher} · {b.year or ''}{'' if b.year_certain else '?'}  [{', '.join(b.photo_names)}]")
+    typer.echo(json.dumps(_write_books_report(pairs, out), indent=1, ensure_ascii=False))
+
+
+review_app = typer.Typer(no_args_is_help=True, help="Human review queue (work/review.xlsx).")
+app.add_typer(review_app, name="review")
+
+
+@review_app.command("export")
+def review_export(src: Path = Path(".local/assets/books_photos"), offline: bool = True,
+                  path: Path | None = None):
+    """Write every pending_review book to work/review.xlsx."""
+    from .stages.review import export_review
+    cfg, store, pairs, _ = _resolve_all_photos(src, offline)
+    path = path or cfg.work_dir / "review.xlsx"
+    items = [(b, g) for b, g in pairs if b.status == "pending_review"]
+    n = export_review(items, path)
+    typer.echo(f"{n} books to review -> {path}")
+
+
+@review_app.command("import")
+def review_import(path: Path | None = None, src: Path = Path(".local/assets/books_photos")):
+    """Read decisions (accept / override / reject) from work/review.xlsx."""
+    from .stages.review import import_review
+    cfg, store = _ctx()
+    path = path or cfg.work_dir / "review.xlsx"
+    ds = import_review(path, store)
+    typer.echo(f"imported {len(ds)} decisions: " + ", ".join(f"{d.book_id}={d.action}" for d in ds))
+    _, _, pairs, _ = _resolve_all_photos(src, True)
+    left = sum(b.status == "pending_review" for b, _ in pairs)
+    typer.echo(f"{left} books still pending review")
+
+
+@app.command()
+def run(src: Path, offline: bool = False, out: Path = Path("output/m3")):
+    """Full pipeline so far (M3): ingest -> lens -> candidates -> resolve -> review export. Resumable."""
+    import json
+    from .stages.ingest import ingest as run_ingest
+    from .stages.review import export_review
+    cfg, store = _ctx()
+    photos = run_ingest(_photo_paths(src), cfg, store)
+    typer.echo(f"ingested {len(photos)} photos")
+    if not offline:
+        from .browser import open_browser
+        from .stages.lens import run_lens
+        query = cfg.section("identify").get("lens_query", "")
+        with open_browser(cfg) as br:
+            for i, p in enumerate(photos, 1):
+                r = run_lens(p, br, cfg, store, variant="en" if query else "", query_text=query)
+                typer.echo(f"[{i}/{len(photos)}] lens {p.name}: {r.status} {r.error}")
+    cfg, store, pairs, _ = _resolve_all_photos(src, offline)
+    typer.echo(json.dumps(_write_books_report(pairs, out), indent=1, ensure_ascii=False))
+    items = [(b, g) for b, g in pairs if b.status == "pending_review"]
+    typer.echo(f"{export_review(items, cfg.work_dir / 'review.xlsx')} books to review -> work/review.xlsx")
 
 
 @app.command("eval-identify")
@@ -145,7 +257,8 @@ def eval_identify(src: Path, groundtruth: Path = Path("tests/groundtruth.yaml"),
     """Measure identification against the ground-truth set and write results.csv + summary.json."""
     import json
     from .evaluate import evaluate
-    cfg, store, evs, books, missing = _identify(src, groundtruth, offline, method, lens_variant)
+    cfg, store, evs, pairs, missing = _identify(src, groundtruth, offline, method, lens_variant)
+    books = [b for b, _ in pairs]
     lens_rows = [e.lens for e in evs]
     extra = {"method": method, "lens_variant": lens_variant, "photos": len(evs), "missing_lens": missing,
              "captchas": sum(r.captchas for r in lens_rows),

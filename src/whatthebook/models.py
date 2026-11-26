@@ -108,3 +108,14 @@ class Book(BaseModel):
     reasons: list[str] = Field(default_factory=list)
     status: Literal["auto", "auto_flagged", "pending_review", "accepted", "rejected"] = "pending_review"
     quantity: int = 1
+
+
+class ReviewDecision(BaseModel):
+    """A human decision on a book from the review queue (work/review.xlsx)."""
+
+    book_id: str
+    action: Literal["accept", "override", "reject", "add"]  # add: a book the pipeline missed (stray volume)
+    photos: list[str] = Field(default_factory=list)  # for "add": photo file names showing the book
+    overrides: dict[str, str | int | bool | None] = Field(default_factory=dict)
+    note: str = ""
+    decided_at: datetime

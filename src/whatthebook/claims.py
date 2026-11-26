@@ -316,6 +316,11 @@ def strip_title_alternatives(title: str) -> str:
     return TITLE_ALTERNATIVE.sub("", re.sub(r"\s*\([^)]*\)", "", title)).strip()
 
 
+ANTHOLOGY_AUTHOR = re.compile(r"\s*(?:various|multiple|several|many|anonymous|unknown)\b", re.I)
+EDITOR_IN_AUTHOR = re.compile(r"(?:selected|edited|compiled|introduced|chosen)(?:\s+and\s+\w+)?\s+by\s+"
+                              r"([A-ZÀ-Ž][\w.'’-]*(?:\s+[A-ZÀ-Ž][\w.'’-]*){1,3})")
+
+
 def rules_claim(lens: LensResult) -> Claim:
     c = Claim(sources=["rules"])
     lead, kv_lines = overview_core(lens.ai_overview or "")
@@ -332,7 +337,12 @@ def rules_claim(lens: LensResult) -> Claim:
                or (quoted.group(1) if quoted else "") or mt).strip(" .«»„“”\"")
     # author priority: single Author key > lead > editor/coordinator if many authors > matches
     authors_list = split_names(kv.get("authors", ""))
-    if kv.get("author"):
+    if kv.get("author") and ANTHOLOGY_AUTHOR.match(kv["author"]):
+        # "Various Romanian authors (...); selected and introduced by Olivia Manning": an anthology;
+        # the editor is the name to catalogue under, never "Various" (seen in M3: it ate "Romanian" from the title)
+        em = EDITOR_IN_AUTHOR.search(kv["author"])
+        c.author = name_tail(em.group(1)) if em else ""
+    elif kv.get("author"):
         c.author = name_tail(split_names(kv["author"])[0]) or split_names(kv["author"])[0]
     elif ld.get("author"):
         c.author = ld["author"]

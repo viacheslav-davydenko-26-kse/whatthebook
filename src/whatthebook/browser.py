@@ -24,6 +24,7 @@ BLOCK_TEXT_MARKERS = (
     "pardon our interruption",
     "access denied",
     "checking your browser",
+    "verifying your request",  # Google interstitial ("You'll be able to continue in a few seconds"); seen in M3
 )
 
 

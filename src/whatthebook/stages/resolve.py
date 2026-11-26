@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -169,10 +170,19 @@ def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:
     # An explicit language (stated by Lens) wins; otherwise a matching catalogue record's language beats
     # a guess from the title ("Lectures on Rhetoric and Belles Lettres" is not French).
     cat_lang = cand.language if (cand and best.best_score >= 0.8) else ""
+    if not cat_lang:  # the best record may lack a language (OL work-level hits); vote over the matching ones
+        langs = Counter(c.language for e in g for c in e.ident.candidates
+                        if c.language and score_candidate(c, e.ident.claim) >= 0.8)
+        if langs and (len(langs) == 1 or langs.most_common(2)[0][1] > langs.most_common(2)[1][1]):
+            cat_lang = langs.most_common(1)[0][0]
     if claim.language_explicit:
         language = claim.language
     else:
         language = cat_lang or claim.language or detect_language(title)
+    if not language and title:  # short titles are ambiguous alone; add the agreeing Lens match titles
+        from .candidates import match_consensus
+        ctx = [t for e in g for t in match_consensus(e.lens)[2] if title_sim(t, title) >= 85][:6]
+        language = detect_language(title, ctx) if ctx else ""
     support = max(e.support for e in g)
 
     # ---- edition: publisher / year / isbn ----
@@ -242,6 +252,9 @@ def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:
     if not (publisher or year_sources or isbn):
         status = "pending_review"
         reasons.append("no edition evidence")
+    elif not language:  # a different language is a different book: never price an unknown one
+        status = "pending_review"
+        reasons.append("language unknown")
     elif conf >= auto_t and year_certain:
         status = "auto"
     elif conf >= auto_t:
@@ -261,6 +274,19 @@ def resolve_group(g: list[PhotoEvidence], cfg_identify: dict) -> Book:
         edition_evidence=evidence, confidence=conf, reasons=reasons, status=status)
 
 
-def resolve_all(evs: list[PhotoEvidence], cfg_identify: dict) -> list[Book]:
+def resolve_groups(evs: list[PhotoEvidence], cfg_identify: dict) -> list[tuple[Book, list[PhotoEvidence]]]:
+    """Group photos into books and resolve each; keeps the evidence for the review queue."""
     window = int(cfg_identify.get("group_window_s", 180))
-    return [resolve_group(g, cfg_identify) for g in group_photos(evs, window)]
+    out = []
+    for g in group_photos(evs, window):
+        b = resolve_group(g, cfg_identify)
+        failed = [e.photo.name for e in g if e.lens.status != "ok"]
+        if failed:  # a photo Lens could not read is never dropped: it goes to a human
+            b.status = "pending_review"
+            b.reasons.append(f"Lens {g[0].lens.status} for {', '.join(failed)}: {g[0].lens.error}".strip(": "))
+        out.append((b, g))
+    return out
+
+
+def resolve_all(evs: list[PhotoEvidence], cfg_identify: dict) -> list[Book]:
+    return [b for b, _ in resolve_groups(evs, cfg_identify)]

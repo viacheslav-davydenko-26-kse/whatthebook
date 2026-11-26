@@ -34,7 +34,7 @@ ARTIFACTS = {
     "M0": ["docs/overview.md", "docs/status.md", "CLAUDE.md", ".gitignore"],
     "M1": ["docs/spikes/m1-identification.md", "tests/groundtruth.yaml", "tests/groundtruth_holdout.yaml"],
     "M2": ["docs/spikes/m2-screenshots.md", "tests/m2_books.yaml"],
-    "M3": [],
+    "M3": ["docs/milestones/m3-identify-all.md", "src/whatthebook/stages/review.py", "output/m3/books.csv", "work/review.xlsx"],
     "M4": [],
     "M5": [],
     "M6": [],

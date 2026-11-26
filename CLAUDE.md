@@ -32,6 +32,7 @@ uv run wtb --offline ...         # replay from cache, no browser
 - `docs/status.md`: **read first**; milestone progress, open items, next step.
 - `docs/milestones-1-2-conclusion.md`: what was done and learned in M1–M2, open issues; read before M3+.
 - `docs/spikes/`: full M1/M2 spike reports with numbers and audit findings.
+- `docs/milestones/`: M3+ milestone reports (e.g. `m3-identify-all.md`).
 - `docs/overview.md`: goal, scope, key rules from the owner's notes.
 - `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
 - `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.

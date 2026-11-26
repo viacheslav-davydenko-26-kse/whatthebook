@@ -17,6 +17,7 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
   - **Real bookseller URLs** found in the raw HTML (Amazon `/dp/<ISBN-10>`, AbeBooks, ThriftBooks…) and the checksum-valid ISBNs in them.
   - Raw HTML, innerText, link lists and a screenshot, all under `work/raw/lens/` for offline replay.
 - **Change from the plan:** Lens "Select text" OCR is not reachable in this flow (the button only focuses the search box). The AI Overview plus match titles replace OCR as the photo-side text.
+- A results page with neither an AI Overview nor matches (e.g. Google's "Verifying your request" interstitial, seen in M3) is `failed`/`blocked`, never `ok`, and is retried on the next run.
 - Pacing: 25–45 s (random) between queries. On a captcha or "unusual traffic" page, pause for the human (see [architecture.md](../architecture.md#browser)).
 - Google's terms forbid automated queries; the owner accepted this risk at personal, low volume ([decisions.md](../decisions.md)).
 
@@ -48,7 +49,7 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - **Spines:** OCR lines from spines are split per volume label ("1-3", "Bd. 2", "Volume Three"). Volumes with the same author and series form a set. A spine with a different author (the *Mörikes Werke* in the Heine photo) becomes its own book.
 - **Neighbouring books:** text from a book partly visible at the edge of a frame is ignored unless it is the dominant text block.
 
-**Edition and year (revised after the M1 held-out check).** Google's AI Overview and ISBNs found in Google results reflect *one* choice of edition, made by Google from the cover. They are not independent confirmations. A year is `year_certain` only when the source says it is printed in the photo (e.g. a title page with a date). Otherwise the year is exported with "?" and the book is `auto_flagged` (priced, note "verify edition"). A language guessed from the title never overrides a matching catalogue record's language.
+**Edition and year (revised after the M1 held-out check).** Google's AI Overview and ISBNs found in Google results reflect *one* choice of edition, made by Google from the cover. They are not independent confirmations. A year is `year_certain` only when the source says it is printed in the photo (e.g. a title page with a date). Otherwise the year is exported with "?" and the book is `auto_flagged` (priced, note "verify edition"). A language guessed from the title never overrides a matching catalogue record's language. When the best record has no language, the languages of all matching records are voted; a book whose language is still unknown goes to review (a different language is a different book). An author like "Various …" or "Anonymous" marks an anthology: the editor named in the same line is used, or no author.
 
 **Edition and year (original plan).**
 - Choose the candidate edition that matches language and publisher evidence.
@@ -61,9 +62,13 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - otherwise: `pending_review`
 
 ## 4 review
-- `wtb review export` writes `work/review.xlsx` with one row per book needing review: thumbnails, OCR excerpt, the top 3 candidates with scores, and the reason it was flagged.
-- The editable columns are `action` (accept / override / reject) and the override fields.
-- `wtb review import` reads the decisions back. Nothing in `pending_review` reaches the offers stage.
+- `wtb review export` writes `work/review.xlsx` with one row per `pending_review` book: a thumbnail of the first photo, the photo names, the proposed row, the reasons, the Lens AI Overview excerpt (or match titles) and the top 3 catalogue candidates with scores.
+- The editable (yellow) columns are `action` (accept / override / reject, a dropdown) and the override fields: `author`, `title`, `language`, `publisher`, `year`, `year_certain`, `volumes`, `quantity`, `isbn`, `note`. A blank override keeps the proposed value; `override` with no field filled is an error.
+- A year typed in by the reviewer counts as certain (`year_certain = true`, read from the book in hand) unless `year_certain` is set to false.
+- `add` creates a book the pipeline missed (e.g. a stray volume on a spine photo): leave `book_id` blank and fill in `photos` (file names), `author`, `title` and any other fields; it becomes an `accepted` book.
+- `wtb review import` reads the decisions back into the cache (stage `review`, keyed by book id); every later `resolve` applies them, so books become `accepted` or `rejected`. Rows left blank stay pending. Nothing in `pending_review` reaches the offers stage.
+- A photo whose Lens search failed or was blocked is never dropped: it becomes its own `pending_review` book with the Lens error as the reason.
+- `wtb resolve <photos_dir>` writes `output/m3/books.csv`, `books.json` and `summary.json` (status counts, photos covered). `wtb run <photos_dir>` chains ingest → lens → resolve → review export.
 
 ## Optional: Claude adapter (off)
 `llm/claude.py` would send the normalised photo plus the Lens titles to `claude-opus-5-5`, asking for structured output (author, title, language, publisher, year visible?, volumes). Cost is about $0.02 per photo, or about half that with the Batch API. It is enabled only by `identify.llm = true` in config, with `ANTHROPIC_API_KEY` set and the owner's approval.

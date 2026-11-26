@@ -113,7 +113,7 @@ def run_lens(photo: Photo, br: Browser, cfg: Config, store: Store, redo: bool = 
     stage = stage_name(variant)
     if not redo:
         cached = store.get(photo.id, stage, VERSION, LensResult)
-        if cached:
+        if cached and not is_empty(cached):  # an empty "ok" (cached before the M3 fix) is retried
             return cached
     raw_dir = cfg.work_dir / "raw" / "lens"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -179,10 +179,17 @@ def run_lens(photo: Photo, br: Browser, cfg: Config, store: Store, redo: bool = 
             html_parts.append(t_html)
         res.urls = sorted({u for h in html_parts for u in extract_urls(h)})
         res.isbns = sorted({i for u in res.urls for i in isbns_in_url(u)})
+        if is_empty(res):  # e.g. an interstitial page; never record "no evidence" as a success
+            res.status = "blocked" if br.is_blocked() else "failed"
+            res.error = "empty results page (no AI overview, no matches)"
     except Exception as e:  # keep going; the item is retried on the next run
         res.status = "failed"
         res.error = repr(e)[:500]
     return _finish(res, t0, br, captchas_before, store, photo, stage)
+
+
+def is_empty(res: LensResult) -> bool:
+    return not (res.ai_overview or res.matches)
 
 
 def _wait_stable(br: Browser, timeout: float = 40) -> None:

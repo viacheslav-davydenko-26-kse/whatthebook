@@ -70,3 +70,17 @@ def test_strip_title_alternatives():
     assert strip_title_alternatives("Mała apokalipsa (Polish edition)") == "Mała apokalipsa"
     # editor-supplied brackets that are not alternatives stay
     assert strip_title_alternatives("[Gedichte] Ausgewählte Werke") == "[Gedichte] Ausgewählte Werke"
+
+
+def test_anthology_author_is_the_editor_not_various():
+    from whatthebook.claims import rules_claim
+    from whatthebook.models import LensResult
+    ai = ("The book shown is Romanian Short Stories (published as part of The World's Classics series, No. 615).\n"
+          "Bibliographic Record\n"
+          "Title: Romanian Short Stories (With an Introduction by Olivia Manning)\n"
+          "Author / Contributors: Various Romanian authors (including Ion Creangă); selected and introduced by Olivia Manning\n"
+          "Publisher: Oxford University Press (London / New York)\n"
+          "Publication Year: 1971\n")
+    c = rules_claim(LensResult(photo_id="x", ai_overview=ai))
+    assert c.title == "Romanian Short Stories"
+    assert c.author == "Olivia Manning"
