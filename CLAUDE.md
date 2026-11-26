@@ -26,7 +26,7 @@ uv run wtb --offline ...         # replay from cache, no browser
 - **Captchas:** no automated solving and no proxy rotation; pause for a human. Keep per-domain pacing from `config.toml`.
 - **Never commit** `.local/`, `.env`, credentials, tokens, `.browser-profile/`, `work/` or `output/`.
 - **Tests:** stay offline; record fixtures, don't hit live sites in default runs.
-- **Workflow:** update `docs/status.md` and commit (via the `commit` skill, Conventional Commits) at the end of each milestone. Stop and report when spike results contradict the plan.
+- **Workflow:** a milestone is done only after `/verify M<n>` passes (`.claude/skills/verify/`); then update `docs/status.md` and commit via the `commit` skill (Conventional Commits). Stop and report when results contradict the plan.
 
 ## Docs (read on demand)
 - `docs/status.md`: **read first**; milestone progress, open items, next step.

@@ -1,6 +1,6 @@
 # Roadmap
 
-The riskiest assumptions are tested first, as spikes. Each milestone ends with `docs/status.md` updated and a commit.
+The riskiest assumptions are tested first, as spikes. Each milestone ends with `/verify M<n>` passing (see `.claude/skills/verify/SKILL.md`), `docs/status.md` updated and a commit.
 
 | # | Milestone | Acceptance criteria |
 |---|---|---|
