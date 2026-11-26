@@ -1,0 +1,87 @@
+# Data model
+
+All models are pydantic, in `src/whatthebook/models.py`. IDs are stable so that caching works across runs.
+
+```text
+Photo
+  id            sha256(file bytes)[:12]
+  path          original path
+  taken_at      EXIF DateTimeOriginal (used for grouping)
+  width, height
+  phash         perceptual hash (near-duplicate detection)
+  norm_path     normalised JPEG, upright where known, long edge 2000 px
+
+LensResult                         (one per Photo)
+  photo_id
+  visual_matches[]  {title, url, source_domain}
+  ocr_text      text Lens extracted from the photo
+  raw_html_path, screenshot_path   audit and fixtures
+  status        ok | blocked | failed
+
+Candidate                          (many per Photo)
+  source        openlibrary | googlebooks | lens
+  work_key, edition_key            source ids
+  title, subtitle, authors[], publisher, year, language, isbn[], cover_url
+  query         the query that found it
+  score         filled in by resolve
+
+Book                               (one catalogue row)
+  id            sha256(sorted photo_ids)[:12]
+  photo_ids[]
+  author, title, subtitle
+  volumes       e.g. "12 Bde. in 4 vols"; null for single volumes
+  language      ISO 639-1
+  publisher, year
+  year_certain  bool; false → exported as "1962?"
+  edition_evidence[]   e.g. ["publisher on cover", "title page year"]
+  edition_key   chosen Candidate's edition key, if any
+  confidence    0–1
+  reasons[]     human-readable scoring trail
+  status        auto | auto_flagged | pending_review | accepted | rejected
+  quantity      copies, default 1
+
+ReviewDecision
+  book_id, action (accept | override | reject), overrides{field: value}, note, decided_at
+
+Offer                              (≤1 kept per Book × site)
+  book_id, site, url
+  price         Decimal as shown on the page
+  currency      ISO 4217
+  condition     site's wording, normalised to used | new
+  format        hardcover | paperback | other; Kindle/e-book/audio are rejected earlier
+  title_seen, author_seen, publisher_seen, year_seen
+  match_score   edition compatibility 0–1, plus reasons
+  status        ok | none | blocked
+
+Screenshot
+  offer_id, slot (1–3), path        <Title_Slug>-<Site>-<slot>.jpg
+  visible_price, visible_currency   read from the DOM at capture time
+  checks        {price_matches, title_in_view, logo_in_view, no_overlay, no_captcha, edition_ok}
+  ok            all checks passed
+  sha256
+
+DriveFile
+  screenshot_sha256, file_id, web_view_link   https://drive.google.com/file/d/<id>/view
+```
+
+## Workbook layout (export)
+
+Follows the reference workbook's column order and Ukrainian headers. Prices are stored as numbers, not text.
+
+| Col | Header | Content |
+|---|---|---|
+| A | Примітка | fixed short Ukrainian notes (year uncertain, set completeness, "пропозицій: 1 з 3", etc.) |
+| B | Автор, назва | `Author. Title: Subtitle` (+ ` (12 Bde. in 4 vols)` for sets) |
+| C | рік | int; or text `1962?` when `year_certain` is false |
+| D | кількість | int, default 1 |
+| E–G | ціна 1–3 | number with currency number format (`[$$-409]#,##0.00`, `[$£-809]#,##0.00`, `#,##0.00 [$₴-422]`…), hyperlink to the Drive file |
+| H | ціна середня | USD average of the filled prices, converted at that day's ECB rate |
+
+Sheets:
+
+- `Каталог`: books with at least one price.
+- `нема пропозицій`: books with no offers on any site (blocked sites don't count as "no offers").
+- `перевірка`: books still pending review or rejected.
+- `meta`: run date, ECB rates used, pipeline version, counts.
+
+In legacy data, a bare number with no currency means UAH.

@@ -1,0 +1,42 @@
+# WhatTheBook
+
+WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
+
+## Commands
+```bash
+uv sync                          # install
+uv run pytest                    # offline tests (default)
+uv run pytest -m live            # live tests: hit real sites, opt-in only
+uv run wtb run <photos_dir>      # full pipeline, resumable
+uv run wtb <stage> [--redo]      # one stage: ingest|lens|candidates|resolve|review|offers|capture|upload|export
+uv run wtb review export|import  # human review queue (work/review.xlsx)
+uv run wtb eval identify         # accuracy against tests/groundtruth.yaml
+uv run wtb --offline ...         # replay from cache, no browser
+```
+(The CLI is built milestone by milestone; see docs/status.md for what exists.)
+
+## Hard rules
+- **Ask the owner before:** any paid API call (Claude adapter included), creating accounts, the first Drive upload, and any change to Drive sharing.
+- **Prices:**
+  - never fabricate or estimate a price;
+  - a price cell must equal the price visible in its screenshot;
+  - an empty cell with a note beats a wrong-edition price.
+- **Rows:** a different language, translation or edition is a different book; never merge.
+- **Offers:** used copies only. No Kindle, e-book or audio offers.
+- **Captchas:** no automated solving and no proxy rotation; pause for a human. Keep per-domain pacing from `config.toml`.
+- **Never commit** `.local/`, `.env`, credentials, tokens, `.browser-profile/`, `work/` or `output/`.
+- **Tests:** stay offline; record fixtures, don't hit live sites in default runs.
+- **Workflow:** update `docs/status.md` and commit (via the `commit` skill, Conventional Commits) at the end of each milestone. Stop and report when spike results contradict the plan.
+
+## Docs (read on demand)
+- `docs/status.md`: **read first**; milestone progress, open items, next step.
+- `docs/overview.md`: goal, scope, key rules from the owner's notes.
+- `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
+- `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.
+- `docs/data-model.md`: pydantic models and the workbook layout.
+- `docs/stages/identification.md`: ingest, Lens, candidates, scoring, grouping, review.
+- `docs/stages/offers-capture.md`: offer search and filtering, screenshot cleaning and checks.
+- `docs/stages/upload-export.md`: Drive OAuth upload and the Excel writer.
+- `docs/sites.md`: per-site storefronts, protection seen, selectors.
+- `docs/testing.md`: test strategy, ground-truth set (labels need owner confirmation).
+- `docs/roadmap.md`: milestones and pass bars.

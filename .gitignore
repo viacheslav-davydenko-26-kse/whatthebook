@@ -1,0 +1,40 @@
+# Source material (private)
+.local/
+
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*client_secret*.json
+credentials*.json
+token*.json
+*.pem
+*.key
+
+# Browser profiles
+.browser-profile/
+browser-profile*/
+downloaded_files/
+archived_files/
+
+# Generated working state and output
+work/
+output/
+latest_logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

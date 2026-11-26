@@ -1,0 +1,56 @@
+# Decisions
+
+## Owner's answers (2026-11-26)
+
+| Topic | Decision |
+|---|---|
+| Identification method | Google Lens in a free automated browser, "the way it's done by hand". **Avoid paid APIs as much as possible; manual work is free.** A Claude adapter exists but is off; it is enabled only with a key and explicit approval. |
+| Accounts | None yet: no Anthropic key, no Google Cloud project, no eBay or Amazon developer accounts. |
+| Captchas | The run pauses for the owner to solve them by hand. No automated solvers. |
+| The 3 price columns | Cheapest qualifying used offer on **3 different sites**. Sites are tried in priority order. |
+| Uncertain edition or year | Best-match edition (same work, language, publisher evidence). An unconfirmed year is written `1962?` with a note. No edition evidence at all → review. A different language or translation is always a different book. |
+| Currency / storefront / shipping | Native currency as shown on the page; shipping excluded. Fixed storefronts: abebooks.com, amazon.com, ebay.com, worldofbooks.com (GBP), thriftbooks.com. Average in USD at the ECB rate of the day. |
+| Bare number without currency | Means UAH (e.g. reference workbook cell F19 = 816). |
+| Multi-volume sets | One row per set; quantity = number of copies of the set; prices for the whole set; missing volumes noted; stray volumes get their own row. |
+| Workbook | New workbook in the reference layout (Ukrainian headers, columns A–H), numbers rather than text for prices, average filled, extra sheets `перевірка` and `meta`. Not appended to the reference workbook. |
+| Google Drive | OAuth as the owner, `drive.file` scope, a folder the owner owns, "anyone with link can view". Ask before the first upload and before any sharing change. |
+| Manual review budget | Up to ~15 items per 75 photos. |
+| Scale | Hundreds of photos, no hard deadline. |
+| Environment | Linux, Chromium, uv, Python 3.13 via uv (3.14 if all deps support it). No GPU, no Tesseract. |
+
+## Alternatives considered
+
+| Option | Verdict | Why |
+|---|---|---|
+| **Google Lens in automated browser** | **Chosen** (owner's call) | Free; good at finding the work from a cover; Lens also OCRs text, including rotated text. Weak on edition and year. Google ToS §5(b) bans automated queries, and SearchGuard detects bots since Jan 2025 [1][2]. Expect captchas, solved by hand. |
+| Vision LLM (Claude Opus 5.5) | Optional adapter, off | Best at reading title pages, spines and non-English text. About $0.02 per photo (≤ 4,784 image tokens at $4/M) [3]. Rejected as the default because the owner wants no paid APIs. Revisit if M1 fails its bar. |
+| Open Library / Google Books | **Used** for candidates | Free, allowed, give editions, years and ISBNs [4][5]. Patchy for East-European and old books. |
+| WorldCat Search API v2 | Rejected | Requires an OCLC member subscription [6]. |
+| eBay Browse API | Deferred | Free with a developer account and has a used filter [7]. Doesn't produce screenshots; could cross-check prices later. |
+| Amazon PA-API / Creators API | Rejected | PA-API 5 retired in 2026; the Creators API needs an Associates account [8]. |
+| AbeBooks Search Web Services | Rejected | Needs affiliate approval, forbids scraping, 24 h cache limit [9]. |
+| Paid Lens/SERP APIs (SerpApi etc.) | Rejected | Costs money; the vendor is being sued by Google over SearchGuard circumvention [1]. |
+| Automated captcha solving | Rejected | Detection evasion; legal risk ([1]); human solving is free at this volume. |
+| Plain HTTP scraping of shops | Rejected | eBay returns 403 (Akamai), ThriftBooks 406; screenshots need a browser anyway. Amazon's Conditions of Use forbid robots [10]. |
+| pandas for Excel | Rejected | Can't write per-cell hyperlinks or currency formats; openpyxl can. |
+| Drive service account | Rejected | Accounts created after 2025-04-15 have no storage quota [11]; OAuth as the owner is simpler. |
+
+## Known risks
+
+- **Lens automation:** Google may escalate captchas or block the browser profile. Mitigations: slow pacing, a persistent profile, a human in the loop. Fallback: the Claude adapter (paid, needs approval) or more manual review.
+- **Shop protection:** shop sites may block. Mitigations: a real browser, slow pacing, cooldowns, and recording blocked sites instead of treating them as "no offers".
+- **Old and East-European books:** these often have no ISBN and sparse catalogue data, so expect more review items and more `year?` values.
+
+## Sources
+
+1. Google v. SerpApi, DMCA suit (Dec 2025): https://www.searchenginejournal.com/google-files-dmca-suit-targeting-serpapis-serp-scraping/563847/
+2. Inside SearchGuard: https://searchengineland.com/inside-google-searchguard-467676
+3. Claude vision, image token cost: https://platform.claude.com/docs/en/build-with-claude/vision
+4. Open Library API: https://openlibrary.org/developers/api
+5. Google Books API: https://developers.google.com/books/docs/v1/using
+6. WorldCat Search API: https://oclc.org/developer/api/oclc-apis/worldcat-search-api.en.html
+7. eBay Browse API filters: https://developer.ebay.com/api-docs/buy/ref-buy-browse-filters.html
+8. Amazon PA-API 5 deprecation: https://affiliate-program.amazon.com/creatorsapi/docs/en-us/paapiv5-deprecation
+9. AbeBooks Search Web Services licence: https://www.abebooks.com/docs/AffiliateProgram/WebServices/terms-printable.shtml
+10. Amazon Conditions of Use (robots / data mining): https://conductatlas.com/platform/amazon/amazon-conditions-of-use/provision/CA-P-018441/prohibition-on-data-mining-and-scraping-tools/
+11. Service accounts have no storage quota: https://fivetran.com/docs/activations/destinations/available-destinations/google-drive/troubleshooting/service-accounts-storage-quota
