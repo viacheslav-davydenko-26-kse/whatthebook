@@ -37,6 +37,8 @@ Replace `PHOTOS` with your photo folder (the M3 set is `.local/assets/books_phot
 | 7 | `uv run wtb upload` | yes (Drive via rclone) | uploads exactly the priced screenshots into the dated subfolder of the shared folder and shares each file by link. **Asks** before the first upload and before sharing (the answer is remembered) | last lines `problems 0`, and the 5 random links "open without sign-in" |
 | 8 | `uv run wtb export` | no | writes `output/catalogue.xlsx` (sheets Каталог, нема пропозицій, перевірка, винятки, meta), then reopens it and checks every price cell and link | `check: 0 problems` (the command exits 1 otherwise) |
 
+To hand the workbook over, put a copy next to the screenshot folder, with the same date: `rclone copyto output/catalogue.xlsx wtb:wtb_report-<date>.xlsx` (check that the name is free first: `rclone lsjson wtb: --max-depth 1`).
+
 Open `output/index.html` at any point after stage 5: one card per book, photo → identification → each
 site's attempt → price, screenshot, raw pages. `output/README.md` maps every folder.
 
