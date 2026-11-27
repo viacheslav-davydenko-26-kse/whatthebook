@@ -1,0 +1,335 @@
+"""The batch flow (M7): `inbox/<batch>/` → identify → confirm → capture → confirm (→ report, publish).
+
+    wtb identify BATCH            stages 0-4; writes the gate sheet with every book
+    wtb confirm identify BATCH    reads the sheet; every book needs an action; asks; records gate 2.1
+    wtb capture BATCH             needs gate 2.1; prices + screenshots (stages 5-6), then the proof sheet
+    wtb confirm capture BATCH     reads the proof verdicts; every price needs one; asks; records gate 2.2
+    wtb status BATCH              which gates are done, stale or pending, and the next command
+    wtb batch adopt NAME --from DIR   copy an existing photo folder into inbox/NAME/ (the cache is reused)
+
+Every command can be killed and run again. A gate is recorded only after the owner answers yes."""
+
+from __future__ import annotations
+
+import shutil
+from collections import Counter
+from pathlib import Path
+
+import typer
+
+from .cli import (BOOKS_STAGE, BOOKS_VERSION, IDENTIFY_OUT, OFFERS_OUT, _ctx, _import_verdicts, _lens_photos,
+                  _offers_report, _photo_paths, _proof_build, _resolve_all_photos, _run_offers, _sites,
+                  _write_books_report, app)
+from .stages import batch as bt
+
+batch_app = typer.Typer(no_args_is_help=True, help="Batches: one folder of photos per batch in inbox/<name>/.")
+app.add_typer(batch_app, name="batch")
+confirm_app = typer.Typer(no_args_is_help=True, help="Confirmation gates of a batch (asks before recording).")
+app.add_typer(confirm_app, name="confirm")
+
+STATUS_ORDER = {"exception": 0, "pending_review": 1, "rejected": 2, "accepted": 3, "auto_flagged": 4, "auto": 5}
+GATE_HELP = [
+    "Gate 2.1: check every book before the price search. One row per book.",
+    "action: accept = the proposed book is right; override = fill in the corrected fields (author, title, …);",
+    "reject = not a book / not wanted; exception = keep out of pricing (sets, journals, unclear), research by hand;",
+    "add = a book the program missed: a new row with photos, author and title, book_id empty.",
+    "Rows on top need your decision (action empty). Rows the program is sure about come pre-filled with 'accept';",
+    "earlier decisions come back as you made them. Every row needs an action, then save and run",
+    "    uv run wtb confirm identify <batch>",
+    "An 'accept' on an auto_flagged row keeps the note 'видання не підтверджено' until the proof sheet "
+    "confirms the edition.",
+]
+
+
+def _folder(cfg, batch: str) -> Path:
+    bt.check_name(batch)
+    folder = cfg.inbox_dir / batch
+    if not folder.is_dir():
+        raise typer.BadParameter(f"{folder} does not exist: put the batch's photos in it first")
+    if not _photo_paths(folder):
+        raise typer.BadParameter(f"{folder} has no photos (.jpg/.jpeg/.png/.webp)")
+    return folder
+
+
+def _books(store, batch: str):
+    books = bt.load_books(store, batch)
+    if books is None:
+        raise typer.BadParameter(f"batch {batch!r} has no books yet: run `wtb identify {batch}` first")
+    return books
+
+
+def gate_sheet_path(cfg, batch: str) -> Path:
+    return cfg.work_dir / "batches" / batch / "review.xlsx"
+
+
+def proof_path(batch: str) -> Path:
+    return OFFERS_OUT / f"proof-{batch}.xlsx"  # next to screens/: its links are relative to output/offers
+
+
+def _want(cfg) -> int:
+    return int(cfg.section("offers").get("prices_per_book", 3))
+
+
+def _activate(store, books) -> None:
+    """Make the batch the current book list (`_all`) that offers-report, index, proof and export read."""
+    store.put_json("_all", BOOKS_STAGE, BOOKS_VERSION, [b.model_dump(mode="json") for b in books])
+
+
+def _ask(question: str) -> bool:
+    """y/N from the owner. With no terminal to answer from (e.g. a `!` command in Claude Code, a pipe that
+    ends), it says so instead of a bare "Aborted." Nothing is recorded either way unless the answer is yes."""
+    try:
+        return typer.confirm(question, default=False)
+    except typer.Abort:
+        typer.echo("\nno answer (no interactive terminal): nothing recorded. Run it in a terminal, or answer "
+                   "explicitly: echo y | uv run wtb ...")
+        raise typer.Exit(1)
+
+
+def _fail(e: Exception):
+    typer.echo(f"STOP: {e}")
+    raise typer.Exit(1)
+
+
+# --- batch ------------------------------------------------------------------------------------------
+
+@batch_app.command("adopt")
+def batch_adopt(name: str, src: Path = typer.Option(..., "--from", help="an existing folder of photos")):
+    """Copy the photos of `src` into inbox/NAME/ and register the batch. Photos are keyed by their bytes,
+    so every cached Lens result, lookup, decision, price and upload is reused: nothing is re-run."""
+    cfg, store = _ctx()
+    bt.check_name(name)
+    dst = cfg.inbox_dir / name
+    dst.mkdir(parents=True, exist_ok=True)
+    copied = same = 0
+    for p in _photo_paths(src):
+        t = dst / p.name
+        if t.exists():
+            if bt.file_id(t) != bt.file_id(p):
+                raise typer.BadParameter(f"{t} exists with other bytes: not overwritten")
+            same += 1
+            continue
+        tmp = t.with_name(f".{t.name}.part")
+        shutil.copy2(p, tmp)
+        tmp.replace(t)
+        copied += 1
+    bt.register(store, name, dst)
+    typer.echo(f"batch {name!r}: {copied} photos copied, {same} already there -> {dst}")
+    typer.echo(f"next: uv run wtb identify {name}")
+
+
+@batch_app.command("list")
+def batch_list():
+    """Every registered batch with its photo count and gates."""
+    cfg, store = _ctx()
+    for r in bt.all_batches(store):
+        gates = ", ".join(f"{g}: {(bt.gate(store, r['name'], g) or {}).get('confirmed_at', '-')[:16]}"
+                          for g in bt.GATES)
+        typer.echo(f"{r['name']:20} {len(r.get('photos', {})):4} photos with IDs  {gates}")
+
+
+# --- gate 2.1 ---------------------------------------------------------------------------------------
+
+@app.command("identify")
+def identify_batch(batch: str, offline: bool = typer.Option(False, help="cached Lens and lookups only")):
+    """Stages 0-4 for inbox/BATCH/: ingest, Lens (only photos not cached; the browser opens only then),
+    lookups, scoring, grouping. Writes the gate sheet work/batches/BATCH/review.xlsx with every book."""
+    from .models import ReviewDecision
+    from .stages import review as rv
+    from .stages.ingest import ingest as run_ingest
+    cfg, store = _ctx()
+    folder = _folder(cfg, batch)
+    bt.register(store, batch, folder)
+    photos = run_ingest(_photo_paths(folder), cfg, store)
+    typer.echo(f"ingested {len(photos)} photos from {folder}")
+    if not offline:
+        _lens_photos(cfg, store, photos)
+    cfg, store, pairs, missing = _resolve_all_photos(folder, offline)
+    books = [b for b, _ in pairs]
+    bt.save_books(store, batch, books)
+    summary = _write_books_report(pairs, IDENTIFY_OUT)
+    prefill = {}
+    for b in books:
+        d = store.get(b.id, rv.STAGE, rv.VERSION, ReviewDecision)
+        if d is not None:
+            prefill[b.id] = rv.decision_prefill(d)
+        elif b.status in rv.AUTO_STATUSES:
+            prefill[b.id] = {"action": "accept"}
+    items = sorted(pairs, key=lambda bg: STATUS_ORDER.get(bg[0].status, 9))
+    sheet = gate_sheet_path(cfg, batch)
+    rv.export_review(items, sheet, prefill, GATE_HELP)
+    todo = sum(1 for b in books if b.id not in prefill)
+    typer.echo(f"{len(books)} books from {summary['photos_covered']} photos: {summary['status']}")
+    if summary["lens_failed"]:
+        typer.echo(f"Lens failed for: {', '.join(summary['lens_failed'])} (their rows need a decision)")
+    typer.echo(f"gate sheet: {sheet} ({len(items)} rows, {todo} need your decision, "
+               f"{len(prefill)} pre-filled)")
+    state = bt.gate_state(store, batch, "identify", bt.identify_fingerprint(books))
+    if state == "done":
+        typer.echo("gate 2.1 already confirmed for exactly these books")
+    typer.echo(f"next: fill in the sheet, save it, then: uv run wtb confirm identify {batch}")
+
+
+@confirm_app.command("identify")
+def confirm_identify(batch: str, path: Path | None = typer.Option(None, help="the gate sheet (default: "
+                                                                          "work/batches/BATCH/review.xlsx)")):
+    """Gate 2.1: import the gate sheet (every book must have an action), show the final split, ask, record."""
+    from .stages.ingest import ingest as run_ingest
+    from .stages.offers import PRICED_STATUSES
+    from .stages.review import import_gate_sheet
+    cfg, store = _ctx()
+    folder = _folder(cfg, batch)
+    books = _books(store, batch)
+    path = path or gate_sheet_path(cfg, batch)
+    if not path.exists():
+        raise typer.BadParameter(f"{path} not found: run `wtb identify {batch}` first")
+    try:
+        res = import_gate_sheet(path, store, books)
+    except ValueError as e:
+        _fail(e)
+    if res.missing:
+        typer.echo(f"{len(res.missing)} rows have no action (nothing was imported):")
+        for m in res.missing:
+            typer.echo(f"  {m}")
+        raise typer.Exit(1)
+    typer.echo(f"decisions: {len(res.stored)} new or changed, {len(res.unchanged)} unchanged, "
+               f"{len(res.confirmed)} confirmed as proposed")
+    cfg, store, pairs, _ = _resolve_all_photos(folder, True)  # offline: identify cached every answer
+    books = [b for b, _ in pairs]
+    bt.save_books(store, batch, books)
+    _write_books_report(pairs, IDENTIFY_OUT)
+    pending = [b for b in books if b.status == "pending_review"]
+    if pending:
+        typer.echo(f"{len(pending)} books are still pending review:")
+        for b in pending:
+            typer.echo(f"  {b.id} {b.author} · {b.title} [{', '.join(b.photo_names)}]")
+        raise typer.Exit(1)
+    counts = Counter(b.status for b in books)
+    priced = [b for b in books if b.status in PRICED_STATUSES]
+    typer.echo(f"{len(books)} books: {len(priced)} go to price search "
+               f"({', '.join(f'{s} {counts[s]}' for s in PRICED_STATUSES if counts[s])}), "
+               f"{counts['exception']} exceptions, {counts['rejected']} rejected")
+    for b in books:
+        if b.status in ("exception", "rejected"):
+            typer.echo(f"  {b.status:9} {b.author} · {b.title} [{', '.join(b.photo_names)}]")
+    fp = bt.identify_fingerprint(books)
+    if bt.gate_state(store, batch, "identify", fp) == "done":
+        typer.echo(f"gate 2.1 already confirmed at {bt.gate(store, batch, 'identify')['confirmed_at'][:16]}")
+    elif not _ask(f"Confirm these {len(priced)} books for price search?"):
+        typer.echo("not confirmed: nothing recorded")
+        raise typer.Exit(1)
+    else:
+        bt.record_gate(store, batch, "identify", fp, {"books": len(books), "priced": len(priced),
+                                                      **{k: v for k, v in counts.items()}})
+    photos = [p.model_copy(update={"name": f.name}) for f, p in
+              zip(_photo_paths(folder), run_ingest(_photo_paths(folder), cfg, store))]
+    reg = bt.assign_ids(store, batch, photos, books)
+    typer.echo(f"IDs: {len(reg['photos'])} photos (P…), {len(reg['books'])} books (B…)")
+    typer.echo(f"next: uv run wtb capture {batch}")
+
+
+# --- gate 2.2 ---------------------------------------------------------------------------------------
+
+@app.command("capture")
+def capture(batch: str,
+            sites: str = typer.Option("", help="comma-separated site modules; default: config [offers].sites"),
+            redo: bool = typer.Option(False, help="ignore cached ok/none attempts"),
+            sequential: bool = typer.Option(False, help="one browser, one site at a time")):
+    """Stages 5-6 for the batch's confirmed books (needs gate 2.1), then the proof sheet
+    output/offers/proof-BATCH.xlsx. Live, resumable: cached attempts are not repeated."""
+    from .stages.offers import PRICED_STATUSES
+    cfg, store = _ctx()
+    books = _books(store, batch)
+    try:
+        bt.require(store, batch, "identify", bt.identify_fingerprint(books), f"wtb confirm identify {batch}")
+    except bt.GateError as e:
+        _fail(e)
+    _activate(store, books)
+    priced = [b for b in books if b.status in PRICED_STATUSES]
+    s = _run_offers(cfg, store, priced, _sites(cfg, sites), redo, sequential, OFFERS_OUT)
+    if s["blocked_or_error"]:
+        typer.echo(f"{len(s['blocked_or_error'])} site attempts blocked or failed: run `wtb capture {batch}` "
+                   "again to retry them")
+    n_look = _proof_build(cfg, store, priced, proof_path(batch))
+    typer.echo(f"proof sheet: {proof_path(batch)} ({n_look} rows need a closer look). Fill `Ваш висновок` "
+               f"for every row (✓, or ✗ and a reason), save, then: uv run wtb confirm capture {batch}")
+
+
+@confirm_app.command("capture")
+def confirm_capture(batch: str, path: Path | None = typer.Option(None, help="the proof sheet"),
+                    allow_pending: bool = typer.Option(False, help="confirm although some sites are still "
+                                                                   "blocked or failed")):
+    """Gate 2.2: import the proof verdicts (every price needs one), show the counts, ask, record."""
+    from .models import PriceVerdict
+    from .stages.offers import VERDICT_PREFIX, VERDICT_VERSION
+    cfg, store = _ctx()
+    books = _books(store, batch)
+    try:
+        bt.require(store, batch, "identify", bt.identify_fingerprint(books), f"wtb confirm identify {batch}")
+    except bt.GateError as e:
+        _fail(e)
+    path = path or proof_path(batch)
+    if not path.exists():
+        raise typer.BadParameter(f"{path} not found: run `wtb capture {batch}` first")
+    _activate(store, books)
+    n_ok, n_bad, n_empty = _import_verdicts(store, path)
+    if n_empty:
+        typer.echo(f"{n_empty} prices have no verdict yet: fill them in and run this again (nothing recorded)")
+        raise typer.Exit(1)
+    sites, want = _sites(cfg, ""), _want(cfg)
+    s = _offers_report(cfg, store, sites, want, OFFERS_OUT)  # a ✗ became a price exception: refresh
+    used = bt.used_attempts(store, books, sites, want)
+    unverified = []
+    for b, a in used:
+        v = store.get_any(b.id, VERDICT_PREFIX + a.site, VERDICT_VERSION, PriceVerdict)
+        if v is None or not v.accepted or (v.price, v.currency, v.url) != (a.price, a.currency, a.url):
+            unverified.append(f"{b.id} {a.site} {a.price} {a.currency}")
+    if unverified:
+        typer.echo(f"{len(unverified)} prices in use have no accepted verdict on the proof sheet (a rejected "
+                   f"price was replaced, or an offer changed): run `wtb capture {batch}` to rebuild the sheet")
+        for u in unverified[:20]:
+            typer.echo(f"  {u}")
+        raise typer.Exit(1)
+    if s["blocked_or_error"] and not allow_pending:
+        typer.echo(f"{len(s['blocked_or_error'])} site attempts are blocked or failed: run `wtb capture {batch}` "
+                   "again, or pass --allow-pending to confirm without them")
+        raise typer.Exit(1)
+    priced_books = len({b.id for b, _ in used})
+    typer.echo(f"{len(used)} prices for {priced_books} books, all accepted on the proof sheet; "
+               f"{n_bad} rejected in this import; outcomes {s['outcomes']}")
+    fp = bt.capture_fingerprint(store, books, sites, want)
+    if bt.gate_state(store, batch, "capture", fp) == "done":
+        typer.echo(f"gate 2.2 already confirmed at {bt.gate(store, batch, 'capture')['confirmed_at'][:16]}")
+    elif not _ask(f"Confirm these {len(used)} prices for the report?"):
+        typer.echo("not confirmed: nothing recorded")
+        raise typer.Exit(1)
+    else:
+        bt.record_gate(store, batch, "capture", fp, {"prices": len(used), "books_priced": priced_books,
+                                                     "outcomes": s["outcomes"]})
+    typer.echo(f"next: uv run wtb report {batch}")
+
+
+# --- status -----------------------------------------------------------------------------------------
+
+@app.command("status")
+def status(batch: str):
+    """Gates of the batch (done / stale / pending) and the next command."""
+    cfg, store = _ctx()
+    reg = bt.registry(store, batch)
+    if reg is None:
+        typer.echo(f"batch {batch!r} is not registered: put photos in {cfg.inbox_dir / batch}/ and run "
+                   f"`wtb identify {batch}`")
+        raise typer.Exit(1)
+    books = bt.load_books(store, batch) or []
+    sites, want = _sites(cfg, ""), _want(cfg)
+    states = {"identify": bt.gate_state(store, batch, "identify", bt.identify_fingerprint(books)),
+              "capture": bt.gate_state(store, batch, "capture", bt.capture_fingerprint(store, books, sites, want))}
+    typer.echo(f"batch {batch}: {reg['folder']}, {len(books)} books, {len(reg.get('photos', {}))} photos with IDs")
+    for g, st in states.items():
+        at = (bt.gate(store, batch, g) or {}).get("confirmed_at", "")[:16]
+        typer.echo(f"  gate {g:9} {st:8} {at}")
+    nxt = (f"wtb identify {batch}" if not books else
+           f"wtb confirm identify {batch}" if states["identify"] != "done" else
+           f"wtb capture {batch}, then wtb confirm capture {batch}" if states["capture"] != "done" else
+           f"wtb report {batch}")
+    typer.echo(f"next: {nxt}")

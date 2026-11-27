@@ -36,6 +36,16 @@ class Config:
         return self.root / self.raw["paths"]["output_dir"]
 
     @property
+    def inbox_dir(self) -> Path:
+        """`[paths] inbox_dir`: one folder of photos per batch, `inbox/<batch>/` (or $WTB_INBOX_DIR)."""
+        return self.root / (os.environ.get("WTB_INBOX_DIR") or self.raw["paths"].get("inbox_dir", "inbox"))
+
+    @property
+    def reports_dir(self) -> Path:
+        """`[paths] reports_dir`: the self-contained report folders (or $WTB_REPORTS_DIR)."""
+        return self.root / (os.environ.get("WTB_REPORTS_DIR") or self.raw["paths"].get("reports_dir", "reports"))
+
+    @property
     def browser_profile(self) -> Path:
         return self.root / self.raw["paths"]["browser_profile"]
 

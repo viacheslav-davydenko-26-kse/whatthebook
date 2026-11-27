@@ -25,6 +25,8 @@ FORBIDDEN = [
     (r"^\.browser-profile/|browser-profile", "browser profile"),
     (r"^work/", "work/ cache"),
     (r"^output/", "output/ (generated)"),
+    (r"^inbox/", "inbox/ (photos)"),
+    (r"^reports/", "reports/ (generated)"),
     (r"(?i)\.(jpe?g|png|heic)$", "image file (photos/screenshots stay out of git)"),
 ]
 ALLOWED_IMAGES: set[str] = set()  # add repo-relative paths here if an image must ever be committed
@@ -41,6 +43,11 @@ ARTIFACTS = {
            "tests/fixtures/export_golden.json", "output/catalogue.xlsx"],
     "M6": ["docs/milestones/m6-hardening.md", "docs/run-guide.md", "tests/test_resume_offline.py",
            "src/whatthebook/fsutil.py"],
+    "M7": ["docs/milestones/m7-batches-gates.md", "src/whatthebook/stages/batch.py", "src/whatthebook/cli_batch.py",
+           "tests/test_batch_offline.py", "inbox/*/*.jpg", "work/batches/*/review.xlsx", "output/offers/proof-*.xlsx"],
+    "M8": ["docs/milestones/m8-report.md", "src/whatthebook/stages/report.py", "tests/test_report_offline.py",
+           "reports/*/index.html", "reports/*/table.xlsx", "reports/*.zip"],
+    "M9": ["docs/milestones/m9-publish.md", "tests/test_publish_offline.py", "reports/*/table-online.xlsx"],
 }
 
 ok_all = True
@@ -76,7 +83,7 @@ def check_repo() -> None:
                 break
     mark(not bad, "nothing private or generated is tracked/staged" + ("" if not bad else ": " + "; ".join(bad[:8])))
     ignored = (ROOT / ".gitignore").read_text() if (ROOT / ".gitignore").exists() else ""
-    for needle in (".local/", ".env", ".browser-profile/", "work/", "output/"):
+    for needle in (".local/", ".env", ".browser-profile/", "work/", "output/", "inbox/", "reports/"):
         mark(needle in ignored, f".gitignore covers {needle}")
     dirty = git("status", "--porcelain")
     print(f"  · working tree: {len(dirty)} changed/untracked path(s)" + (f" — e.g. {dirty[0]}" if dirty else ""))
@@ -144,14 +151,14 @@ def contact_sheets(folder: Path, out_dir: Path) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("milestone", help="M0..M6")
+    ap.add_argument("milestone", help="M0..M9")
     ap.add_argument("--contact-sheets", type=Path, help="folder of screenshots to put on contact sheets")
     ap.add_argument("--sheets-out", type=Path, default=ROOT / "output" / "verify")
     ap.add_argument("--skip-tests", action="store_true")
     a = ap.parse_args()
     m = a.milestone.upper()
-    if not re.fullmatch(r"M[0-6]", m):
-        print("milestone must be M0..M6")
+    if not re.fullmatch(r"M[0-9]", m):
+        print("milestone must be M0..M9")
         return 2
     print(f"/verify {m} — mechanical checks\n")
     if not a.skip_tests:

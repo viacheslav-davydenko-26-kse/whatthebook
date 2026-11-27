@@ -9,6 +9,7 @@ reaches the offers stage. See docs/stages/identification.md."""
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -75,8 +76,12 @@ def _thumb(norm_path: str, out_dir: Path) -> Path | None:
     return dst
 
 
-def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path) -> int:
-    """Write the review workbook for the given (book, evidence group) pairs. Returns the row count."""
+def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path,
+                  prefill: dict[str, dict] | None = None, help_lines: list[str] | None = None) -> int:
+    """Write the review workbook for the given (book, evidence group) pairs. Returns the row count.
+    `prefill` maps a book id to values for the editable columns (the gate sheet pre-fills `accept` and
+    the owner's earlier decisions); `help_lines` adds a sheet that says how to fill it in."""
+    prefill = prefill or {}
     wb = Workbook()
     ws = wb.active
     ws.title = SHEET
@@ -104,7 +109,7 @@ def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path) -> 
         values = {"book_id": b.id, "status": b.status, "confidence": b.confidence,
                   "photos": "\n".join(b.photo_names), "thumbnail": "", "proposed": _proposed(b),
                   "reasons": "\n".join(b.reasons), "lens_overview": overview,
-                  "candidates": _candidates_text(g)}
+                  "candidates": _candidates_text(g), **prefill.get(b.id, {})}
         for col, h in enumerate(header, 1):
             cell = ws.cell(row=r, column=col, value=values.get(h))
             cell.alignment = Alignment(wrap_text=True, vertical="top")
@@ -119,6 +124,11 @@ def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path) -> 
                 break  # one thumbnail per row keeps the sheet readable; photo names list the rest
         ws.row_dimensions[r].height = THUMB_PX * 0.75 + 4
     ws.freeze_panes = "B2"
+    if help_lines:
+        wh = wb.create_sheet("як заповнити")
+        for line in help_lines:
+            wh.append([line])
+        wh.column_dimensions["A"].width = 120
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(path) as tmp:
         wb.save(tmp)
@@ -135,17 +145,20 @@ def _coerce(field: str, v):
     return str(v).strip()
 
 
-def import_review(path: Path, store: Store) -> list[ReviewDecision]:
-    """Read decisions from the review workbook and cache them (stage 'review'). Rows without an
-    action are left pending. Raises ValueError on an unknown action or an override without fields."""
+def read_review(path: Path) -> list[tuple[dict, ReviewDecision | None]]:
+    """Parse every row of the review workbook: (row values, decision or None when `action` is empty).
+    Nothing is stored. Raises ValueError on an unknown action or an override without fields."""
     ws = load_workbook(path)[SHEET]
     header = [c.value for c in ws[1]]
-    out: list[ReviewDecision] = []
+    out: list[tuple[dict, ReviewDecision | None]] = []
     now = datetime.now(timezone.utc)
     for row in ws.iter_rows(min_row=2, values_only=True):
         rec = dict(zip(header, row))
+        if not any(v not in (None, "") for v in rec.values()):
+            continue  # a fully empty row
         action = (rec.get("action") or "").strip().lower()
         if not action:
+            out.append((rec, None))
             continue
         if action not in ("accept", "override", "reject", "add", "exception"):
             raise ValueError(f"{rec.get('book_id')}: unknown action {action!r} "
@@ -165,11 +178,72 @@ def import_review(path: Path, store: Store) -> list[ReviewDecision]:
             book_id = rec["book_id"]
         if action == "override" and not overrides:
             raise ValueError(f"{book_id}: action 'override' but no override fields filled in")
-        d = ReviewDecision(book_id=book_id, action=action, overrides=overrides, photos=photos,
-                           note=str(rec.get("note") or "").strip(), decided_at=now)
-        store.put(d.book_id, STAGE, VERSION, d)
-        out.append(d)
+        out.append((rec, ReviewDecision(book_id=book_id, action=action, overrides=overrides, photos=photos,
+                                        note=str(rec.get("note") or "").strip(), decided_at=now)))
     return out
+
+
+def import_review(path: Path, store: Store) -> list[ReviewDecision]:
+    """Read decisions from the review workbook and cache them (stage 'review'). Rows without an
+    action are left pending. Raises ValueError on an unknown action or an override without fields;
+    then nothing is stored."""
+    out = [d for _, d in read_review(path) if d is not None]
+    for d in out:
+        store.put(d.book_id, STAGE, VERSION, d)
+    return out
+
+
+def same_decision(a: ReviewDecision, b: ReviewDecision) -> bool:
+    return (a.action, a.overrides, sorted(a.photos), a.note) == (b.action, b.overrides, sorted(b.photos), b.note)
+
+
+def decision_prefill(d: ReviewDecision) -> dict:
+    """The editable-column values that read back as exactly this decision."""
+    vals = {"action": d.action, "note": d.note}
+    for k, v in d.overrides.items():
+        vals[k] = ("yes" if v else "no") if k == "year_certain" else v
+    return vals
+
+
+AUTO_STATUSES = ("auto", "auto_flagged")
+
+
+@dataclass
+class GateImport:
+    stored: list[ReviewDecision] = field(default_factory=list)     # new or changed decisions, now cached
+    unchanged: list[ReviewDecision] = field(default_factory=list)  # equal to the cached decision
+    confirmed: list[str] = field(default_factory=list)  # `accept` on an auto row: confirmed, status kept
+    missing: list[str] = field(default_factory=list)    # rows without an action, books without a row
+
+
+def import_gate_sheet(path: Path, store: Store, books: list[Book]) -> GateImport:
+    """Gate 2.1: every book must have an action. If any is missing, nothing is stored. An `accept` with
+    no field changed on an `auto`/`auto_flagged` book is a confirmation only: no decision is cached, so
+    the book keeps its status (and its note "видання не підтверджено" until the proof sheet confirms the
+    edition). A row equal to the cached decision is left as it is."""
+    rows = read_review(path)
+    res = GateImport()
+    by_id = {b.id: b for b in books}
+    seen = set()
+    for rec, d in rows:
+        seen.add(d.book_id if d is not None else rec.get("book_id"))
+        if d is None:
+            res.missing.append(str(rec.get("book_id") or rec.get("photos") or "?").replace("\n", " "))
+    res.missing += [f"{b.id} (no row in the sheet)" for b in books if b.id not in seen]
+    if res.missing:
+        return res
+    for _, d in rows:
+        old = store.get(d.book_id, STAGE, VERSION, ReviewDecision)
+        b = by_id.get(d.book_id)
+        if old is not None and same_decision(old, d):
+            res.unchanged.append(old)
+        elif old is None and d.action == "accept" and not d.overrides and b is not None \
+                and b.status in AUTO_STATUSES:
+            res.confirmed.append(d.book_id)
+        else:
+            store.put(d.book_id, STAGE, VERSION, d)
+            res.stored.append(d)
+    return res
 
 
 def apply_decisions(books: list[Book], store: Store) -> list[Book]:

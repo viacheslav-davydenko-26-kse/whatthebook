@@ -156,11 +156,11 @@ def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = 
     return cfg, store, evs, pairs, missing
 
 
-@app.command()
-def identify(src: Path, groundtruth: Path | None = typer.Option(None), offline: bool = False,
+@app.command("spike-identify")
+def spike_identify(src: Path, groundtruth: Path | None = typer.Option(None), offline: bool = False,
              method: str = typer.Option("rules", help="claim extractor: rules | aimode | haiku | v1"),
              lens_variant: str = typer.Option("en", help="Lens cache variant: 'en' (default query), 'uk', or ''")):
-    """Stages 2-3: candidates + resolve from cached Lens results."""
+    """M1 spike: candidates + resolve from cached Lens results, any claim extractor (no review applied)."""
     cfg, store, evs, pairs, missing = _identify(src, groundtruth, offline, method, lens_variant)
     books = [b for b, _ in pairs]
     for b in books:
@@ -256,6 +256,31 @@ def review_import(path: Path | None = None, src: Path = Path(".local/assets/book
     _write_books_report(pairs, IDENTIFY_OUT)
 
 
+def _lens_photos(cfg, store, photos) -> int:
+    """Stage 1 for the photos with no usable cached Lens result (default query, variant "en"). Chromium
+    is opened only if at least one photo needs a query. Returns the number of photos queried."""
+    from .models import LensResult
+    from .stages import lens as lens_stage
+    query = cfg.section("identify").get("lens_query", "")
+    variant = "en" if query else ""
+    todo = []
+    for p in photos:
+        cached = store.get(p.id, lens_stage.stage_name(variant), lens_stage.VERSION, LensResult)
+        if not cached or lens_stage.is_empty(cached):
+            todo.append(p)
+    log = _run_logger("lens")
+    log(f"lens: {len(photos) - len(todo)} of {len(photos)} photos cached, {len(todo)} to query"
+        + ("" if todo else " (browser not opened)"))
+    if not todo:
+        return 0
+    from .browser import open_browser
+    with open_browser(cfg) as br:
+        for i, p in enumerate(todo, 1):
+            r = lens_stage.run_lens(p, br, cfg, store, variant=variant, query_text=query)
+            log(f"[{i}/{len(todo)}] lens {p.name}: {r.status} {r.seconds}s captchas={r.captchas} {r.error}")
+    return len(todo)
+
+
 @app.command()
 def run(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
     """Stages 0-4: ingest -> lens -> candidates -> resolve -> review export. Resumable: rerun after a kill.
@@ -267,14 +292,7 @@ def run(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
     photos = run_ingest(_photo_paths(src), cfg, store)
     typer.echo(f"ingested {len(photos)} photos")
     if not offline:
-        from .browser import open_browser
-        from .stages.lens import run_lens
-        query = cfg.section("identify").get("lens_query", "")
-        log = _run_logger("lens")
-        with open_browser(cfg) as br:
-            for i, p in enumerate(photos, 1):
-                r = run_lens(p, br, cfg, store, variant="en" if query else "", query_text=query)
-                log(f"[{i}/{len(photos)}] lens {p.name}: {r.status} {r.seconds}s captchas={r.captchas} {r.error}")
+        _lens_photos(cfg, store, photos)
     cfg, store, pairs, _ = _resolve_all_photos(src, offline)
     typer.echo(json.dumps(_write_books_report(pairs, out), indent=1, ensure_ascii=False))
     items = [(b, g) for b, g in pairs if b.status == "pending_review"]
@@ -313,15 +331,22 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
     """Stages 5-6: cheapest used offer per site (3 sites per book) with a checked screenshot. Live,
     resumable: ok/none attempts are cached; blocked/error ones are retried on the next run.
     By default each site runs in its own browser in parallel (per-site pacing unchanged)."""
-    from .browser import open_browser
-    from .stages.offers import book_slugs, run_book
     cfg, store = _ctx()
-    all_books = _priced_books(store)
-    slugs = book_slugs(all_books)
-    books = [b for b in all_books if not book or b.id in book]
+    books = [b for b in _priced_books(store) if not book or b.id in book]
     if limit:
         books = books[:limit]
-    site_list = _sites(cfg, sites)
+    _run_offers(cfg, store, books, _sites(cfg, sites), redo, sequential, out)
+
+
+def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential: bool, out: Path) -> dict:
+    """Stages 5-6 for `books`, then the offers reports. Screenshot names come from every known book
+    (all batches), so two batches never share a file name."""
+    from .browser import open_browser
+    from .stages.batch import known_books
+    from .stages.offers import PRICED_STATUSES, book_slugs, run_book
+    slugs = book_slugs([b for b in known_books(store) if b.status in PRICED_STATUSES])
+    for b in books:
+        slugs.setdefault(b.id, book_slugs([b])[b.id])
     want = int(cfg.section("offers").get("prices_per_book", 3))
     dirs = _offer_dirs(cfg, out)
     log = _run_logger("offers")
@@ -335,6 +360,7 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
                 run_book(br, b, store, site_list, slugs[b.id], dirs, redo=redo, want=want, log=log)
     s = _offers_report(cfg, store, site_list, want, out)
     log(f"summary: {s['outcomes']} prices={s['prices_filled']} attempts={s['attempts']}")
+    return s
 
 
 @app.command("offers-exception")
@@ -406,6 +432,8 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
     # screens/ holds exactly the priced screenshots. Any other capture there (a 4th/5th ok site from an
     # earlier run, or a redone attempt) moves to unused/, and the cached attempt follows it.
     live = {Path(r.get("screenshot", "")).name for r in rows if r.get("status") == "ok"}
+    from .stages.batch import known_books, used_attempts
+    live |= {Path(a.screenshot).name for _, a in used_attempts(store, known_books(store), site_list, want)}
     _move_unused(store, out, live)
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with atomic_path(out / "attempts.csv") as tmp, tmp.open("w", newline="") as f:
@@ -477,30 +505,35 @@ PROOF_XLSX = OFFERS_OUT / "proof.xlsx"
 
 
 @proof_app.command("build")
-def proof_build():
+def proof_build(path: Path = PROOF_XLSX):
     """Check every priced screenshot offline (outline in the pixels, OCR of the price and title, link and file
     name) and write output/offers/proof.xlsx; then read the workbook back and follow every price link."""
+    cfg, store = _ctx()
+    _proof_build(cfg, store, _priced_books(store), path)
+
+
+def _proof_build(cfg, store, books, path: Path) -> int:
+    """Returns the number of rows needing a human look (plus wrong links)."""
     from .stages.offers import book_outcome, edition_confirmed
     from .stages.proof import collect, readback, run_proofs, write_workbook
     from .stages.index import book_attempts
-    cfg, store = _ctx()
     sites, want = _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))
-    books = _priced_books(store)
     rows = collect(store, books, sites, want)
     run_proofs(store, rows, log=typer.echo)
     notes = {}
     for b in books:
         atts = [a for _, a, _ in book_attempts(store, b, sites, want) if a is not None]
         notes[b.id] = "; ".join(book_outcome(b, atts, sites, want, edition_confirmed(store, atts, want))["notes"])
-    write_workbook(store, books, rows, books, PROOF_XLSX, notes)
-    problems = readback(PROOF_XLSX, store, rows)
+    write_workbook(store, books, rows, books, path, notes)
+    problems = readback(path, store, rows)
     bad = [r for r in rows if r.issues]
-    typer.echo(f"{PROOF_XLSX}: {len(rows)} prices; links followed back from the workbook: "
+    typer.echo(f"{path}: {len(rows)} prices; links followed back from the workbook: "
                f"{len(rows) - len(problems)} ok, {len(problems)} wrong; rows needing a human look: {len(bad)}")
     for p in problems:
         typer.echo(f"  LINK {p}")
     for r in bad:
         typer.echo(f"  CHECK {r.n}. {r.book.title[:50]} · {r.a.site} · ціна {r.col}: {'; '.join(r.issues)}")
+    return len(bad) + len(problems)
 
 
 @proof_app.command("import")
@@ -508,12 +541,18 @@ def proof_import(path: Path = PROOF_XLSX):
     """Read `Ваш висновок` from proof.xlsx and cache every verdict. "✗ ..." makes the price an exception (never
     priced); any other filled verdict accepts it. A book whose prices are all accepted counts as
     edition-confirmed: its note "видання не підтверджено" goes. Empty verdicts are left as they are."""
+    cfg, store = _ctx()
+    _import_verdicts(store, path)
+    typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
+
+
+def _import_verdicts(store, path: Path) -> tuple[int, int, int]:
+    """(accepted, rejected, empty) verdict counts of the proof sheet; verdicts cached, ✗ -> price exception."""
     from datetime import datetime, timezone
     from openpyxl import load_workbook
     from .models import PriceVerdict, SiteAttempt
     from .stages.offers import STAGE_PREFIX, VERDICT_PREFIX, VERDICT_VERSION, VERSION
     from .stages.proof import VERDICTS
-    cfg, store = _ctx()
     ws = load_workbook(path)["Перевірка цін"]
     head = [c.value for c in ws[1]]
     iv, ic, ib, isite = (head.index(k) for k in ("Ваш висновок", "коментар", "book_id", "site"))
@@ -541,7 +580,7 @@ def proof_import(path: Path = PROOF_XLSX):
     typer.echo(f"accepted {n_ok}, rejected {n_bad}, no verdict {n_empty}")
     for x in free:
         typer.echo(x)
-    typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
+    return n_ok, n_bad, n_empty
 
 
 def _priced_screens(store, cfg) -> list[Path]:
@@ -711,6 +750,8 @@ def spike_screens(books_file: Path = Path("tests/m2_books.yaml"), out: Path = Pa
                            f"view[p={r['price_in_view']} t={r['title_in_view']} l={r['logo_in_view']} "
                            f"o={r['no_overlay']} c={r['no_captcha']} e={r.get('edition_ok', '')}] {r['rejected_examples'][:120]}")
 
+
+from . import cli_batch  # noqa: E402,F401  (registers identify/confirm/capture/status/batch on `app`)
 
 if __name__ == "__main__":
     app()

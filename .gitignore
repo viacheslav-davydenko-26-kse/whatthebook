@@ -24,6 +24,8 @@ archived_files/
 # Generated working state and output
 work/
 output/
+inbox/
+reports/
 latest_logs/
 *.log
 
