@@ -83,6 +83,18 @@ class Rclone:
         """Creates the "anyone with the link can view" permission and returns rclone's link."""
         return self._run("link", self.path(*parts)).strip()
 
+    def dir_permissions(self, name: str) -> list[dict] | None:
+        """The Drive permissions of the folder `name` in the remote root, or None when rclone cannot read them."""
+        try:
+            out = self._run("lsjson", self.path(), "--dirs-only", "-M", "--drive-metadata-permissions", "read")
+        except RcloneError:
+            return None
+        rows = [r for r in json.loads(out or "[]") if r.get("Name") == name]
+        if len(rows) != 1:
+            return None
+        perms = (rows[0].get("Metadata") or {}).get("permissions")
+        return json.loads(perms) if isinstance(perms, str) else perms
+
     def permissions(self, *parts: str) -> list[dict] | None:
         """The file's Drive permissions (rclone metadata), or None when rclone cannot read them."""
         try:

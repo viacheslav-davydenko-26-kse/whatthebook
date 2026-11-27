@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from PIL import Image
 from typer.testing import CliRunner
 
+from whatthebook import config as config_mod
 from whatthebook.cli import app
 from whatthebook.models import Book, SiteAttempt
 from whatthebook.stages import batch as bt
@@ -22,6 +23,7 @@ from whatthebook.store import Store
 
 SITES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 DAY = "2026-11-27"
+F = f"shelf_{DAY}"  # the Drive folder: config [publish] folder = "{report}"
 ABE, AMZ = "screenshots/B001/First_Book-abebooks.jpg", "screenshots/B001/First_Book-amazon.jpg"
 
 
@@ -85,6 +87,9 @@ class TreeDrive(up.Rclone):
 
     def permissions(self, *parts):
         return [{"type": "anyone", "role": "reader"}] if "/".join(parts) in self.links else []
+
+    def dir_permissions(self, name):
+        return [{"type": "anyone", "role": "reader"}] if name in self.links else []
 
 
 def _jpg(path, shade):
@@ -157,19 +162,20 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     folder = _report(env)
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    assert [d for d in drive.dirs if "/" not in d] == ["shelf"]  # one folder in the root, named after the batch
-    assert set(drive.files) == {f"shelf/{ABE}", f"shelf/{AMZ}", "shelf/table-online.xlsx"}
+    assert [d for d in drive.dirs if "/" not in d] == [F]  # one folder in the root, named after the report
+    assert set(drive.files) == {f"{F}/{ABE}", f"{F}/{AMZ}", f"{F}/table-online.xlsx"}
     online = folder / pb.ONLINE_NAME
     wb = load_workbook(online)
     ws = wb["Каталог"]
-    assert ws["E2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files['shelf/' + ABE]['ID']}/view"
-    assert ws["F2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files['shelf/' + AMZ]['ID']}/view"
+    assert ws["E2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files[f'{F}/' + ABE]['ID']}/view"
+    assert ws["F2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files[f'{F}/' + AMZ]['ID']}/view"
     assert pb.diff_tables(folder / "table.xlsx", online) == []
     meta = {r[0].value: r[1].value for r in wb["meta"].iter_rows()}
-    assert "shelf/screenshots" in meta["посилання"]
-    assert drive.files["shelf/table-online.xlsx"]["Hashes"]["sha256"] == rp.sha256(online)
-    # only the screenshots are shared by link; the workbook and the folders keep their sharing
-    assert sorted(drive.links) == [f"shelf/{ABE}", f"shelf/{AMZ}"]
+    assert f"{F}/screenshots" in meta["посилання"]
+    assert drive.files[f"{F}/table-online.xlsx"]["Hashes"]["sha256"] == rp.sha256(online)
+    # one sharing call: the batch folder (everything in it inherits it); the root is not touched
+    assert drive.links == [F]
+    assert "folder " + F + ": anyone-with-link permission: True" in r.output
     assert sorted(opened) == sorted([ws["E2"].hyperlink.target, ws["F2"].hyperlink.target])
     # stage 7 (the M5 screenshots folder) is not used
     assert store.get(rp.sha256(folder / ABE), up.STAGE, up.VERSION, up.DriveFile) is None
@@ -177,8 +183,8 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     with zipfile.ZipFile(folder.with_name(folder.name + ".zip")) as z:
         assert z.read(f"{folder.name}/{pb.ONLINE_NAME}") == online.read_bytes()
     rec = pb.last(store, "shelf")
-    assert rec["layout"] == "batch-folder" and rec["drive_folder"] == "shelf"
-    assert rec["drive_folder_id"] == drive.dirs["shelf"] and rec["drive_id"] == drive.files["shelf/table-online.xlsx"]["ID"]
+    assert rec["layout"] == "batch-folder" and rec["drive_folder"] == F and rec["sharing"] == "folder"
+    assert rec["drive_folder_id"] == drive.dirs[F] and rec["drive_id"] == drive.files[f"{F}/table-online.xlsx"]["ID"]
     assert "publish      done" in _status()
 
 
@@ -206,7 +212,7 @@ def test_no_to_the_workbook_keeps_it_local(env):
     folder = _report(env)
     r = _publish("y\nn\n")
     assert r.exit_code == 1 and "nothing recorded" in r.output
-    assert "shelf/table-online.xlsx" not in drive.files and len(drive.files) == 2
+    assert f"{F}/table-online.xlsx" not in drive.files and len(drive.files) == 2
     assert pb.last(store, "shelf") is None and (folder / pb.ONLINE_NAME).is_file()
     assert rp.check_report(folder, store, SITES, 3)[0] == []
     assert "publish      pending" in _status()
@@ -220,29 +226,50 @@ def test_never_overwrites_another_file_at_the_same_path(env, tmp_path):
     folder = _report(env)
     other = tmp_path / "other.jpg"
     other.write_bytes(b"someone else's file")
-    drive._put(other, f"shelf/{AMZ}")
-    keep = dict(drive.files[f"shelf/{AMZ}"])
+    drive._put(other, f"{F}/{AMZ}")
+    keep = dict(drive.files[f"{F}/{AMZ}"])
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    assert drive.files[f"shelf/{AMZ}"] == keep
-    variant = f"shelf/screenshots/B001/First_Book-amazon-{rp.sha256(folder / AMZ)[:8]}.jpg"
+    assert drive.files[f"{F}/{AMZ}"] == keep
+    variant = f"{F}/screenshots/B001/First_Book-amazon-{rp.sha256(folder / AMZ)[:8]}.jpg"
     link = load_workbook(folder / pb.ONLINE_NAME)["Каталог"]["F2"].hyperlink.target
     assert link == f"https://drive.google.com/file/d/{drive.files[variant]['ID']}/view"
 
 
-def test_a_failed_share_resumes_without_uploading_again(env):
+def test_a_failed_folder_share_resumes_without_uploading_again(env):
     tmp_path, store, books, drive, opened = env
     _report(env)
-    drive.fail_link = {f"shelf/{AMZ}"}
+    drive.fail_link = {F}
     r = _publish("y\n")
-    assert r.exit_code == 1 and "sharing failed" in r.output and pb.last(store, "shelf") is None
+    assert r.exit_code == 1 and "sharing the folder failed" in r.output and pb.last(store, "shelf") is None
     ids = {k: v["ID"] for k, v in drive.files.items()}
     drive.fail_link = set()
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    assert "2 already there, 0 to upload, 1 of those there not shared yet" in r.output
+    assert "2 already there, 0 to upload" in r.output and "share the folder" in r.output
     assert {k: v["ID"] for k, v in drive.files.items() if k in ids} == ids
-    assert sorted(drive.links) == [f"shelf/{ABE}", f"shelf/{AMZ}"]
+    assert drive.links == [F]
+
+
+@pytest.fixture
+def files_mode(monkeypatch):
+    orig = config_mod.Config.section
+    monkeypatch.setattr(config_mod.Config, "section", lambda self, name: (
+        {**orig(self, name), "share": "files"} if name == "publish" else orig(self, name)))
+
+
+def test_files_mode_shares_each_screenshot_and_resumes(env, files_mode):
+    tmp_path, store, books, drive, opened = env
+    _report(env)
+    drive.fail_link = {f"{F}/{AMZ}"}
+    r = _publish("y\n")
+    assert r.exit_code == 1 and "sharing failed" in r.output
+    drive.fail_link = set()
+    r = _publish("y\ny\n")
+    assert r.exit_code == 0, r.output
+    assert "give 1 screenshots" in r.output
+    assert sorted(drive.links) == [f"{F}/{ABE}", f"{F}/{AMZ}"]  # the folder and the workbook are not shared
+    assert pb.last(store, "shelf")["sharing"] == "files"
 
 
 def test_checks_catch_a_wrong_link_any_other_difference_and_a_listing_mismatch(env):
@@ -258,8 +285,8 @@ def test_checks_catch_a_wrong_link_any_other_difference_and_a_listing_mismatch(e
     text = "\n".join(pb.check_online(folder, pb.manifest(folder), placed)[0])
     assert "Каталог!E2 (b1): link" in text and "Каталог!C2: (1990" in text
     assert any("sha256 differs" in p for p in rp.check_report(folder, store, SITES, 3)[0])
-    drive.files[f"shelf/{AMZ}"]["Hashes"] = {"sha256": "0" * 64}  # Drive no longer holds those bytes
-    assert pb.check_listing(drive, "shelf", placed) == [
+    drive.files[f"{F}/{AMZ}"]["Hashes"] = {"sha256": "0" * 64}  # Drive no longer holds those bytes
+    assert pb.check_listing(drive, F, placed) == [
         f"{AMZ}: Drive sha256 000000000000 != {placed[AMZ].sha256[:12]}"]
 
 
@@ -275,8 +302,9 @@ def test_rebuilt_report_makes_publish_stale(env):
 
 
 def test_folder_name():
-    assert pb.folder_name("shelf") == "shelf"
-    assert pb.folder_name("shelf", "WhatTheBook {batch}") == "WhatTheBook shelf"
+    assert pb.folder_name("shelf", "{report}", "shelf_2026-11-27") == "shelf_2026-11-27"
+    assert pb.folder_name("shelf", "{batch}", "shelf_2026-11-27") == "shelf"
+    assert pb.folder_name("shelf", "WhatTheBook {batch} {date}", "shelf_2026-11-27") == "WhatTheBook shelf 2026-11-27"
     for bad in ("{batch}/x", ".hidden", ""):
         with pytest.raises(ValueError):
-            pb.folder_name("shelf", bad)
+            pb.folder_name("shelf", bad, "shelf_2026-11-27")

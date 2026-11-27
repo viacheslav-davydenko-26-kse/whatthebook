@@ -4,7 +4,7 @@ folder shared with the owner, `root_folder_id`).
     wtb publish BATCH
 
     <remote root>/
-      <batch>/                       folder name from config [publish] folder (default "{batch}")
+      <report name>/                 config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>, or "{batch}"
         screenshots/B###/<file>.jpg  the report's screenshots, same layout as the report folder, shared by link
         table-online.xlsx            table.xlsx with each price link opening its screenshot in this folder
 
@@ -13,8 +13,10 @@ Steps (the CLI asks before it uploads or shares anything, every run):
 2. The batch folder is created (or found: exactly one of that name), and every screenshot of the report goes
    to `screenshots/<B###>/<name>` in it. A file already there with the same sha256 is adopted; one with the
    same path but other bytes is never overwritten: the new one is uploaded as `<stem>-<sha8>.jpg`. After the
-   copy, Drive's sha256 must equal the local file's. Every screenshot is then shared "anyone with the link
-   can view"; the batch folder and the shared root folder keep their sharing.
+   copy, Drive's sha256 must equal the local file's. Then the batch folder is shared "anyone with the link
+   can view" in one call and everything in it inherits that (config [publish] share = "folder", the default;
+   owner 2026-11-27). `share = "files"` shares each screenshot instead (one slow call per file) and leaves the
+   folder and the workbook as they are. The shared root folder is never touched.
 3. `table-online.xlsx` is written into the report folder: `table.xlsx` with every price link replaced by the
    link of its screenshot in the batch folder, and the `meta` row `посилання` saying so. Nothing else
    differs (`diff_tables`).
@@ -56,8 +58,11 @@ class Remote:
         return f"https://drive.google.com/file/d/{self.id}/view"
 
 
-def folder_name(batch: str, template: str = "{batch}") -> str:
-    name = template.format(batch=batch)
+def folder_name(batch: str, template: str = "{report}", report: str = "") -> str:
+    """The batch's Drive folder: `{batch}` = the batch name, `{report}` = the report folder name
+    (`<batch>_<YYYY-MM-DD>`), `{date}` = the report's date."""
+    report = report or batch
+    name = template.format(batch=batch, report=report, date=report[len(batch) + 1:] if report != batch else "")
     if not name or "/" in name or name.startswith("."):
         raise ValueError(f"bad Drive folder name {name!r} (config [publish] folder)")
     return name
@@ -77,8 +82,10 @@ def drive_state(store, batch: str) -> dict:
     return store.get_json(batch, DRIVE_STAGE, VERSION) or {}
 
 
-def save_drive_state(store, batch: str, base: str, folder_id: str, placed: dict[str, Remote]) -> None:
+def save_drive_state(store, batch: str, base: str, folder_id: str, placed: dict[str, Remote],
+                     folder_shared: bool = False) -> None:
     store.put_json(batch, DRIVE_STAGE, VERSION, {"folder": base, "folder_id": folder_id,
+                                                 "folder_shared": folder_shared,
                                                  "files": {k: asdict(v) for k, v in placed.items()}})
 
 
@@ -156,6 +163,22 @@ def upload_screens(drive: up.Rclone, base: str, folder: Path, man: dict, todo: l
         else:
             placed[rel] = Remote(target, e["ID"], sha[rel])
     return placed, problems
+
+
+SHARE_MODES = ("folder", "files")
+
+
+def share_folder(drive: up.Rclone, base: str, placed: dict[str, Remote]) -> list[str]:
+    """One call: "anyone with the link can view" on the batch folder; every file in it inherits it
+    (owner, 2026-11-27: `table-online.xlsx` included). The shared root folder is untouched."""
+    try:
+        drive.link(base)
+    except up.RcloneError as e:
+        return [f"{base}: sharing the folder failed: {e} (a Drive policy may forbid it; config [publish] "
+                f"share = \"files\" shares each screenshot instead)"]
+    for r in placed.values():
+        r.shared = True
+    return []
 
 
 def share(drive: up.Rclone, base: str, placed: dict[str, Remote], on_shared=None) -> list[str]:

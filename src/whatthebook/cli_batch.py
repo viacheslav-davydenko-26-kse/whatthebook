@@ -449,25 +449,38 @@ def publish(batch: str,
 
     drive = up.Rclone(cfg.section("upload").get("remote", "wtb"))
     try:
-        base = pb.folder_name(batch, cfg.section("publish").get("folder", "{batch}"))
+        base = pb.folder_name(batch, cfg.section("publish").get("folder", "{report}"), folder.name)
         folder_id = pb.find_folder(drive, base)
         remote = pb.listing(drive, base) if folder_id else {}
-        placed, todo, renamed = pb.plan_screens(man, remote, pb.drive_state(store, batch).get("files", {}))
+        mode = cfg.section("publish").get("share", "folder")
+        if mode not in pb.SHARE_MODES:
+            raise ValueError(f"config [publish] share = {mode!r}: expected one of {pb.SHARE_MODES}")
+        state = pb.drive_state(store, batch)
+        placed, todo, renamed = pb.plan_screens(man, remote, state.get("files", {}))
     except (up.RcloneError, ValueError) as e:
         _fail(e)
+    folder_shared = bool(folder_id and state.get("folder_id") == folder_id and state.get("folder_shared"))
+    if folder_shared:
+        for r in placed.values():
+            r.shared = True
     n_shots = len(pb.screenshot_entries(man))
     unshared = sum(not r.shared for r in placed.values())
-    typer.echo(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}; screenshots "
-               f"{n_shots}: {len(placed)} already there, {len(todo) + len(renamed)} to upload, {unshared} of those "
-               f"there not shared yet")
+    need_share = (not folder_shared) if mode == "folder" else bool(todo or renamed or unshared)
+    typer.echo(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}"
+               f"{', shared by link' if folder_shared else ''}; screenshots {n_shots}: {len(placed)} already "
+               f"there, {len(todo) + len(renamed)} to upload; sharing: {mode}")
 
     # 1. the batch folder and its screenshots (asks every run that changes something on Drive)
-    if todo or renamed or unshared:
+    if todo or renamed or need_share:
         what = [f"create the folder {base!r} in the root of the shared folder"] if not folder_id else []
         if todo or renamed:
             what.append(f"upload {len(todo) + len(renamed)} screenshots into {base}/{pb.SHOTS_DIR}/")
-        what.append(f"give {len(todo) + len(renamed) + unshared} screenshots 'anyone with the link can view' "
-                    f"(the folders' own sharing is not changed)")
+        if need_share and mode == "folder":
+            what.append(f"share the folder {base!r} 'anyone with the link can view' (everything in it inherits "
+                        f"that, {pb.ONLINE_NAME} included; the shared root folder is not changed)")
+        elif need_share:
+            what.append(f"give {len(todo) + len(renamed) + unshared} screenshots 'anyone with the link can view' "
+                        f"(the folders' own sharing is not changed)")
         if not _ask("Publish to Drive: " + "; ".join(what) + "?"):
             typer.echo("nothing uploaded or shared; nothing recorded")
             raise typer.Exit(1)
@@ -475,20 +488,30 @@ def publish(batch: str,
             folder_id = folder_id or pb.ensure_folder(drive, base)
             new, problems = pb.upload_screens(drive, base, folder, man, todo, renamed, typer.echo)
             placed.update(new)
-            pb.save_drive_state(store, batch, base, folder_id, placed)
-            problems += pb.share(drive, base, placed,
-                                 on_shared=lambda r: pb.save_drive_state(store, batch, base, folder_id, placed))
+            if folder_shared:
+                for r in new.values():
+                    r.shared = True
+            pb.save_drive_state(store, batch, base, folder_id, placed, folder_shared)
+            if need_share and mode == "folder" and not problems:
+                problems += pb.share_folder(drive, base, placed)
+                folder_shared = not problems
+                if folder_shared:
+                    typer.echo(f"shared the folder {base!r}: anyone with the link can view")
+            elif need_share:
+                problems += pb.share(drive, base, placed, on_shared=lambda r: pb.save_drive_state(
+                    store, batch, base, folder_id, placed, folder_shared))
         except up.RcloneError as e:
             _fail(e)
         for p in problems:
             typer.echo(f"  PROBLEM {p}")
         if problems:
             raise typer.Exit(1)
-    pb.save_drive_state(store, batch, base, folder_id, placed)
+    pb.save_drive_state(store, batch, base, folder_id, placed, folder_shared)
     missing = [f["file"] for f in pb.screenshot_entries(man) if f["file"] not in placed]
     if missing:
         _fail(ValueError(f"{len(missing)} screenshots are not on Drive, e.g. {missing[0]}: nothing published"))
-    typer.echo(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link")
+    typer.echo(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link"
+               + (" (through the folder)" if folder_shared else ""))
 
     # 2. table-online.xlsx in the report folder, checked against the placed files and the Drive listing
     online = folder / pb.ONLINE_NAME
@@ -543,18 +566,23 @@ def publish(batch: str,
 
     # 4. links opened with no Google session, as a reader of the workbook would
     fails = 0
+    if folder_shared:
+        perms = up.is_anyone_reader(drive.dir_permissions(base))
+        fails += perms is False
+        typer.echo(f"  folder {base}: anyone-with-link permission: {perms}")
     for r in random.sample(sorted(placed.values(), key=lambda r: r.path), min(check, len(placed))):
         ok, why = up.check_public(r.url)
-        perms = up.is_anyone_reader(drive.permissions(base, r.path))
+        perms = None if folder_shared else up.is_anyone_reader(drive.permissions(base, r.path))
         fails += not ok or perms is False
-        typer.echo(f"  check {r.path}: {'opens' if ok else 'FAILS'} without sign-in ({why}); "
-                   f"anyone-with-link permission: {perms}")
+        typer.echo(f"  check {r.path}: {'opens' if ok else 'FAILS'} without sign-in ({why})"
+                   + (" (inherited from the folder)" if folder_shared else f"; anyone-with-link permission: {perms}"))
     if fails:
         _fail(ValueError(f"{fails} links do not open without a Google session: not recorded as published"))
     pb.record(store, batch, {"layout": "batch-folder", "report": folder.name, "table_sha256": h,
                              "zip_sha256": rp.sha256(zpath), "drive_folder": base, "drive_folder_id": folder_id,
                              "drive_name": book.path, "drive_id": book.id, "price_links": n_links,
-                             "screenshots": len(placed), "opened": min(check, len(placed))})
+                             "screenshots": len(placed), "opened": min(check, len(placed)),
+                             "sharing": "folder" if folder_shared else "files"})
     typer.echo(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "
                f"local copy {online}")
 
