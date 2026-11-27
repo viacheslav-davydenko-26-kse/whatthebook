@@ -1,7 +1,7 @@
 # Upload and export stages (7–8)
 
 ## 7 upload (Google Drive)
-- **Target (owner, 2026-11-27):** a Drive folder **shared with the owner** by someone else, not one the app creates. Its ID comes from `.env` (`WTB_DRIVE_FOLDER_ID`). The owner needs edit rights on it (Editor; "Contributor" or higher in a Shared Drive). Screenshots go into a subfolder there (name in config, e.g. `WhatTheBook screenshots <date>`), created once and reused by the ID stored in `work/state.db`.
+- **Target (owner, 2026-11-27):** a Drive folder **shared with the owner** by someone else, not one the app creates. Its ID comes from `.env` (`WTB_DRIVE_FOLDER_ID`). The owner has full edit rights on it (confirmed 2026-11-27). Screenshots go into a subfolder there (name in config, e.g. `WhatTheBook screenshots <date>`), created once and reused by the ID stored in `work/state.db`.
 - **Auth.** Installed-app OAuth as the owner (Desktop client in the owner's own Google Cloud project, consent screen in Testing mode with the owner as test user). Scope: `drive.file` lets the app see only files it created **or that the user picked for it**, so it cannot write into a folder someone else created on its own. Two ways, decided at the start of M5:
   - full `https://www.googleapis.com/auth/drive` scope: simplest; the code still touches only the configured folder. In Testing mode the login is repeated about weekly;
   - keep `drive.file` and grant the shared folder once through the Google Picker (a small local page where the owner picks the folder): narrower, more setup.
@@ -9,9 +9,9 @@
   - The client JSON path comes from `.env` (`WTB_DRIVE_CLIENT_SECRETS`).
   - The token is stored in `~/.config/whatthebook/token.json`.
 - **No service account.** Service accounts created after 2025-04-15 have no storage quota and can only write to Shared Drives, which need Workspace.
-- **Shared Drive or My Drive.** In a Shared Drive every call sets `supportsAllDrives=true` and the files belong to the Shared Drive. In a folder of someone's My Drive the uploaded files are owned by the owner and use the owner's storage quota (161 JPEGs, a few tens of MB).
+- **Someone else's My Drive (confirmed 2026-11-27), not a Shared Drive.** The uploaded files are owned by our owner and use the owner's storage quota (161 JPEGs, a few tens of MB). Calls still pass `supportsAllDrives=true`, which is harmless.
 - **Idempotent.** Uploads are keyed by the screenshot's sha256, so re-runs don't duplicate files.
-- **Sharing.** Files inherit the folder's access: whoever can open the shared folder can open every link. "Anyone with the link can view" per file is set **only if the owner asks** (it may be blocked by the folder owner or a Workspace admin). The CLI never changes the folder's own sharing.
+- **Sharing (owner, 2026-11-27):** every uploaded file gets "anyone with the link can view", so the links open for any reader of the workbook. The files are the owner's own, so the folder owner's settings don't block it (a Workspace admin policy could). Only the uploaded files change; the shared folder's own sharing is never touched. The CLI still asks once before applying it.
 - **Ask first.** Both the first upload and any sharing change require the owner's explicit confirmation. The CLI asks interactively; `--yes` is never assumed.
 - **Link format:** `https://drive.google.com/file/d/<file_id>/view`, as in the reference workbook.
 
