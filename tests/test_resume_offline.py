@@ -55,8 +55,11 @@ def test_ingest_resumes_after_sigkill(tmp_path):
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        if db.exists() and len(_rows(db, "ingest")) >= 5:
-            break
+        try:
+            if db.exists() and len(_rows(db, "ingest")) >= 5:
+                break
+        except sqlite3.OperationalError:  # the file exists before the CLI has created its table
+            pass
         time.sleep(0.01)
     proc.send_signal(signal.SIGKILL)
     proc.wait()
