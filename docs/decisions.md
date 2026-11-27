@@ -13,7 +13,7 @@
 | Bare number without currency | Means UAH (e.g. reference workbook cell F19 = 816). |
 | Multi-volume sets | One row per set; quantity = number of copies of the set; prices for the whole set; missing volumes noted; stray volumes get their own row. |
 | Workbook | New workbook in the reference layout (Ukrainian headers, columns A–H), numbers rather than text for prices, average column left empty (2026-11-27), extra sheets `перевірка` and `meta`. Not appended to the reference workbook. |
-| Google Drive | OAuth as the owner, `drive.file` scope, a folder the owner owns, "anyone with link can view". Ask before the first upload and before any sharing change. |
+| Google Drive | OAuth as the owner. Screenshots go into a folder **shared with the owner** (2026-11-27; ID in `.env`), not a folder the app creates; scope and per-file link sharing are decided at the start of M5 (see stages/upload-export.md). Ask before the first upload and before any sharing change. |
 | Manual review budget | Up to ~15 items per 75 photos. |
 | Scale | Hundreds of photos, no hard deadline. |
 | Environment | Linux, Chromium, uv, Python 3.13 via uv (3.14 if all deps support it). No GPU, no Tesseract. |

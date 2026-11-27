@@ -9,7 +9,7 @@ WhatTheBook turns a folder of photos of physical books into an Excel catalogue. 
 | | |
 |---|---|
 | Input | A folder of JPEG photos: front covers, title pages and spines. Several photos may show one book; one photo may show a multi-volume set. |
-| Output | `output/catalogue-<date>.xlsx` in the layout of the reference workbook (`.local/assets/examples/Clark.xlsx`, not committed), plus screenshots uploaded to a Drive folder the user owns. |
+| Output | `output/catalogue-<date>.xlsx` in the layout of the reference workbook (`.local/assets/examples/Clark.xlsx`, not committed), plus screenshots uploaded to a Drive folder shared with the user. |
 | Working state | `work/` (SQLite cache, raw HTML/JSON, normalised photos, screenshots). Git-ignored. |
 
 ## Scope
