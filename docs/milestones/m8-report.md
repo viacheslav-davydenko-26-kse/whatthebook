@@ -46,7 +46,7 @@ deliverable; the M5 catalogue stays as a record (decisions.md, M7–M9).
 | counts | photos 75 = batch 75; screenshots 161 = price cells 161 = prices in use 161; books 73 = batch 73 |
 | offline suite | 80 passed (8 new) |
 
-Gate `report` is not recorded yet: the owner answers it (`uv run wtb confirm report test-11-27-75`).
+Gate `report`: confirmed by the owner on 2026-11-27 at 11:49 UTC (`wtb confirm report`, re-check 0 problems).
 
 ## Open
 - The zip is 324 MB, almost all of it the original photos (283 MB). If that is too big to send, the photos
