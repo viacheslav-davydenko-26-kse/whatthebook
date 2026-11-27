@@ -6,6 +6,7 @@
     wtb confirm capture BATCH     reads the proof verdicts; every price needs one; asks; records gate 2.2
     wtb report BATCH              needs gate 2.2; the self-contained folder reports/BATCH_DATE/ + .zip, checked
     wtb confirm report BATCH      re-checks the newest report folder; asks; records gate 'report'
+    wtb publish BATCH             needs gate 'report'; screenshots + table-online.xlsx on Drive (asks each time)
     wtb report-check DIR          the link and sha256 check of a report folder at any path (e.g. an unzipped copy)
     wtb status BATCH              which gates are done, stale or pending, and the next command
     wtb batch adopt NAME --from DIR   copy an existing photo folder into inbox/NAME/ (the cache is reused)
@@ -414,6 +415,145 @@ def confirm_report(batch: str):
     typer.echo(f"report: {folder} and {zpath.name}")
 
 
+# --- publish (M9) ----------------------------------------------------------------------------------
+
+@app.command("publish")
+def publish(batch: str,
+            check: int = typer.Option(5, help="open N random price links with no Google session afterwards")):
+    """Online publish of the confirmed report (needs gate 'report'): its screenshots to Drive (keyed by sha256,
+    the cached upload and sharing consent), then table-online.xlsx (Drive links) written into the report
+    folder, checked, and uploaded next to the screenshots. Asks every time it uploads the workbook."""
+    import random
+    from .cli import _consent
+    from .stages import publish as pb
+    from .stages import report as rp
+    from .stages import upload as up
+    cfg, store = _ctx()
+    books, sites, want = _report_inputs(cfg, store, batch)
+    folder = rp.latest_report(cfg.reports_dir, batch)
+    if folder is None:
+        _fail(ValueError(f"no report folder for {batch!r} in {cfg.reports_dir}: run `wtb report {batch}`"))
+    fp = rp.source_fingerprint(store, batch, books, sites, want)
+    try:
+        bt.require(store, batch, "report", fp, f"wtb confirm report {batch}")
+    except bt.GateError as e:
+        _fail(e)
+    man = pb.manifest(folder)
+    if man["source_fingerprint"] != fp:
+        _fail(ValueError(f"{folder.name} was built before the last change: run `wtb report {batch}` again"))
+    problems, seen = rp.check_report(folder, store, sites, want)
+    if problems:
+        _print_check(problems, seen)
+        raise typer.Exit(1)
+    typer.echo(f"report {folder.name}: check passed ({seen['files']} files, {seen['price_cells']} prices)")
+
+    # 1. screenshots (stage 7, sha-keyed; consent cached since M5)
+    ucfg = cfg.section("upload")
+    drive = up.Rclone(ucfg.get("remote", "wtb"))
+    files = pb.screenshot_files(folder, man)
+    todo, done = up.pending(store, files)
+    typer.echo(f"screenshots: {len(files)} in the report, {done} already on Drive, {len(todo)} to upload")
+    if todo and not _consent(store, "drive-upload", f"Upload {len(todo)} screenshots to the Drive folder shared "
+                             f"with you, subfolder {ucfg.get('folder', '')!r}?"):
+        raise typer.Exit(1)
+    share = bool(todo or up.unshared(store, files))
+    if share and not _consent(store, "drive-share", "Give every uploaded screenshot 'anyone with the link can "
+                                                    "view' (the shared folder itself is not changed)?"):
+        _fail(ValueError("the online workbook needs every screenshot shared by link: nothing published"))
+    res = up.upload(store, drive, files, ucfg.get("folder", "WhatTheBook screenshots {date}"), share, typer.echo)
+    for p in res.problems:
+        typer.echo(f"  PROBLEM {p}")
+    links, missing = pb.drive_files(store, folder, man)
+    if res.problems or missing or not res.folder:
+        _fail(ValueError("; ".join(missing[:5]) or "the screenshots are not all on Drive: nothing published"))
+    drive_folder = res.folder
+    typer.echo(f"screenshots on Drive: {len(links)} links to {len({d.file_id for d in links.values()})} files in "
+               f"{drive_folder!r} (uploaded {len(res.uploaded)}, adopted {len(res.adopted)}, shared {len(res.shared)})")
+
+    # 2. table-online.xlsx in the report folder, checked against the cache and the Drive listing
+    online = folder / pb.ONLINE_NAME
+    written = False
+    if not (online.is_file() and (man.get("online") or {}).get("sha256") == rp.sha256(online)):
+        pb.write_online(folder, links, drive_folder)
+        man, written = pb.record_local(folder, man), True
+    problems, n_links = pb.check_online(folder, man, store)
+    if problems and not written:  # an older table-online.xlsx: write it again from the current links
+        pb.write_online(folder, links, drive_folder)
+        man, written = pb.record_local(folder, man), True
+        problems, n_links = pb.check_online(folder, man, store)
+    unique = list({d.file_id: d for d in links.values()}.values())
+    problems += pb.check_listing(drive, drive_folder, unique)
+    rp_problems, _ = rp.check_report(folder, store, sites, want)
+    problems += rp_problems
+    typer.echo(f"{online.name}: {n_links} price links, each = the shared Drive file of its screenshot's sha256; "
+               f"{len(unique)} files found in the Drive listing with that sha256; differs from table.xlsx only in "
+               f"link targets: {len(problems)} problems")
+    for p in problems[:40]:
+        typer.echo(f"  {p}")
+    if problems:
+        raise typer.Exit(1)
+    zpath = folder.with_name(folder.name + ".zip")
+    import zipfile
+    with zipfile.ZipFile(zpath) as z:
+        in_zip = f"{folder.name}/{pb.ONLINE_NAME}" in z.namelist()
+    if written or not in_zip:
+        rp.write_zip(folder, zpath)
+        typer.echo(f"zip rebuilt with {pb.ONLINE_NAME}: {zpath.name} ({zpath.stat().st_size / 1e6:.1f} MB)")
+    zp = rp.check_zip(zpath)
+    if zp:
+        _fail(ValueError("; ".join(zp)))
+
+    # 3. the workbook next to the screenshots: asks every time it uploads
+    h = rp.sha256(online)
+    try:
+        name, existing = pb.remote_workbook(drive, drive_folder, online, pb.drive_name(folder.name))
+    except up.RcloneError as e:
+        _fail(e)
+    if existing is not None:
+        placed = pb.Placed(name, existing["ID"], h, False)
+        typer.echo(f"{name}: these exact bytes are already on Drive ({existing['ID']}): not uploaded again")
+    elif not _ask(f"Upload {online.name} ({online.stat().st_size / 1e3:.0f} KB, sha256 {h[:12]}) to the Drive "
+                  f"folder {drive_folder!r} as {name!r}? Its sharing is not changed."):
+        typer.echo(f"not uploaded: {online} is ready locally; nothing recorded")
+        raise typer.Exit(1)
+    else:
+        try:
+            placed = pb.upload_workbook(drive, drive_folder, online, name)
+        except up.RcloneError as e:
+            _fail(e)
+        typer.echo(f"uploaded {name} ({placed.file_id}); sha256 read back from Drive = local {h[:12]}")
+
+    # 4. links opened with no Google session, as a reader of the workbook would
+    fails = 0
+    for d in random.sample(sorted(unique, key=lambda d: d.name), min(check, len(unique))):
+        ok, why = up.check_public(d.web_view_link)
+        perms = up.is_anyone_reader(drive.permissions(drive_folder, d.name))
+        fails += not ok or perms is False
+        typer.echo(f"  check {d.name}: {'opens' if ok else 'FAILS'} without sign-in ({why}); "
+                   f"anyone-with-link permission: {perms}")
+    if fails:
+        _fail(ValueError(f"{fails} links do not open without a Google session: not recorded as published"))
+    pb.record(store, batch, {"report": folder.name, "table_sha256": h, "zip_sha256": rp.sha256(zpath),
+                             "drive_folder": drive_folder, "drive_name": placed.name, "drive_id": placed.file_id,
+                             "uploaded": placed.uploaded, "price_links": n_links, "drive_files": len(unique),
+                             "opened": min(check, len(unique))})
+    typer.echo(f"published: https://drive.google.com/file/d/{placed.file_id}/view (folder {drive_folder!r}); "
+               f"local copy {online}")
+
+
+def _publish_state(store, cfg, batch: str) -> str:
+    from .stages import publish as pb
+    from .stages import report as rp
+    rec = pb.last(store, batch)
+    if rec is None:
+        return "pending"
+    folder = rp.latest_report(cfg.reports_dir, batch)
+    online = folder / pb.ONLINE_NAME if folder else None
+    if folder is None or rec["report"] != folder.name or not online.is_file() or rp.sha256(online) != rec["table_sha256"]:
+        return "stale"
+    return "done"
+
+
 # --- status -----------------------------------------------------------------------------------------
 
 @app.command("status")
@@ -435,9 +575,13 @@ def status(batch: str):
     for g, st in states.items():
         at = (bt.gate(store, batch, g) or {}).get("confirmed_at", "")[:16]
         typer.echo(f"  gate {g:9} {st:8} {at}")
+    from .stages.publish import last as last_publish
+    pub = _publish_state(store, cfg, batch)
+    typer.echo(f"  publish      {pub:8} {(last_publish(store, batch) or {}).get('published_at', '')[:16]}")
     nxt = (f"wtb identify {batch}" if not books else
            f"wtb confirm identify {batch}" if states["identify"] != "done" else
            f"wtb capture {batch}, then wtb confirm capture {batch}" if states["capture"] != "done" else
            f"wtb report {batch}, then wtb confirm report {batch}" if states["report"] != "done" else
-           "nothing: the report is confirmed (M9: wtb publish)")
+           f"wtb publish {batch}" if pub != "done" else
+           "nothing: the report is confirmed and published")
     typer.echo(f"next: {nxt}")

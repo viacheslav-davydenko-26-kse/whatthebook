@@ -39,6 +39,7 @@ from .index import CSS, JS, SITE_NAMES, book_attempts
 from .offers import PRICED_STATUSES, STAGE_PREFIX, VERSION
 
 REPORT_VERSION = 1
+ONLINE_NAME = "table-online.xlsx"  # written by `wtb publish` (stages/publish.py), listed under manifest["online"]
 THUMB_PX = 480
 LOCAL_NOTE = ("кожна ціна відкриває скриншот у папці screenshots/ поруч із цим файлом (відносне посилання: "
               "папку можна переносити цілком), де ця ціна обведена")
@@ -398,6 +399,14 @@ def check_report(folder: Path, store=None, sites: list[str] | None = None, want:
         problems.append(f"manifest counts {counts} != files (photos {n_photos}, screenshots {len(shots)})")
     on_disk = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
     extra = on_disk - set(files) - {"index.html", "table.xlsx", "README.txt", "manifest.json"}
+    online = man.get("online")
+    if online:  # table-online.xlsx, written by `wtb publish` (M9)
+        p, why = _local_target(folder, folder, online["file"])
+        if why:
+            problems.append(f"manifest online {online['file']}: {why}")
+        elif sha256(p) != online["sha256"]:
+            problems.append(f"manifest online {online['file']}: sha256 differs")
+        extra.discard(online["file"])
     if extra:
         problems.append(f"{len(extra)} files not in the manifest: {sorted(extra)[:5]}")
     if store is not None:

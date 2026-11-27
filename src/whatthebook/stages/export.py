@@ -33,6 +33,7 @@ WIDTHS = [12.18, 53.82, 14.0, 8.73, 15.45, 13.73, 13.91, 17.45, 11.0, 14.0]
 SHEETS = ["Каталог", "нема пропозицій", "перевірка", "винятки", "meta"]
 DRIVE_LINK = re.compile(r"^https://drive\.google\.com/file/d/[A-Za-z0-9_-]{10,}/view$")
 LINK_FONT = dict(color="0B57D0", underline="single")
+DRIVE_NOTE = "кожна ціна відкриває скриншот на Google Drive (папка «{folder}»), де ця ціна обведена"
 
 
 def visible_amount(text: str) -> Decimal | None:
@@ -219,8 +220,7 @@ def meta_rows(rows: list[Row], folder: str, version: str, local_note: str = "") 
         "винятки": f"книг, що не оцінювались (комплекти, журнали, окремі томи): {count['винятки']}",
         "цін": f"{len(prices)} (USD {sum(p.a.currency == 'USD' for p in prices)}, "
                f"GBP {sum(p.a.currency == 'GBP' for p in prices)}, EUR {sum(p.a.currency == 'EUR' for p in prices)})",
-        "посилання": local_note or (f"кожна ціна відкриває скриншот на Google Drive (папка «{folder}»), де ця ціна обведена"
-                      if not local else
+        "посилання": local_note or (DRIVE_NOTE.format(folder=folder) if not local else
                       f"УВАГА: {len(local)} з {len(prices)} цін ще ведуть на локальні файли (file://), не на Google "
                       f"Drive: скриншоти ще не завантажено (`wtb upload`)"),
         "ціни": "Лише вживані примірники (без Kindle, e-book, аудіо). Число в клітинці = ціна, видима на скриншоті, "
