@@ -54,5 +54,24 @@ upload asks every time (decisions.md, M7–M9).
 - A rebuilt report gets a new `table-online.xlsx` (openpyxl stamps the save time), so publishing it again asks
   and uploads it as `…-<sha8>.xlsx` next to the earlier one.
 
+## Revised layout (owner, 2026-11-27, after M9)
+The owner asked for one Drive folder per batch instead of the shared screenshots folder:
+`<shared folder>/<batch>/screenshots/B###/*.jpg` and `<batch>/table-online.xlsx`. `stages/publish.py` was
+reworked for it (details in stages/upload-export.md): the batch folder is found or created in the root, the
+report's screenshots are uploaded into it in the report's own layout (sha256 read back, never overwrite,
+shared by link), the workbook links to those files and goes into the same folder. It no longer uses stage 7's
+sha-keyed cache or its consent: every run that uploads or shares asks first. `test-11-27-75` was not
+re-published (its screenshots are on Drive already; owner, 2026-11-27).
+
+- Tests: `tests/test_publish_offline.py` now 10 tests with a fake rclone tree: refuses without gate `report`;
+  creates one root folder named after the batch with `screenshots/B001/…` and `table-online.xlsx`, links =
+  those file IDs, only screenshots shared, stage 7 untouched; re-run uploads and asks nothing; `n` to the Drive
+  question changes nothing; `n` to the workbook keeps it local and the next run asks only that; another file
+  at the same path is kept and the new one gets `-<sha8>`; a failed share resumes without re-uploading; the
+  checks catch a swapped link, a changed cell and a Drive sha256 mismatch; a rebuilt report goes stale;
+  folder-name validation. Offline suite 90 passed.
+- Read-only check with the real rclone remote: `lsjson -R` entries have `Path`, `ID`, `Hashes`; a missing
+  batch folder lists as empty; no folder `test-11-27-75` exists in the root. Nothing was uploaded.
+
 ## Open
 - rclone's shared Google client ID is being retired during 2026 (fallbacks in stages/upload-export.md).

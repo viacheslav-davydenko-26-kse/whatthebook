@@ -60,6 +60,7 @@
 | Workbooks | `table.xlsx` (local links) and `table-online.xlsx` (Drive links) in the report folder replace `output/catalogue.xlsx`; the M5 catalogue stays as a record |
 | Drive scope | Only the screenshots and `table-online.xlsx` go to Drive; photos and `index.html` stay in the local folder and the zip. The workbook upload asks every time |
 | Online workbook (M9, as built) | Drive name `<report name>_table-online.xlsx` in the screenshots folder (one folder serves every batch, so the name says which report). Its sharing is left as the folder gives it; only screenshots are shared by link. `table-online.xlsx` is also kept in the report folder, listed in `manifest.json`, and the zip is rebuilt to include it. First upload approved by the owner 2026-11-27 |
+| Online layout (owner, 2026-11-27, after M9) | **One Drive folder per batch** in the root of the shared folder, named after the batch: `BATCH/screenshots/B###/` (uploaded fresh for the batch, shared by link) and `BATCH/table-online.xlsx` linking to them. Replaces the M9 layout for future batches; `test-11-27-75` stays as published. `wtb publish` asks before every run that uploads or shares (no cached consent); the M5 `wtb upload` folder stays for `output/catalogue.xlsx` |
 
 ## Alternatives considered
 

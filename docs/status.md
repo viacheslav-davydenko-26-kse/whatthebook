@@ -34,4 +34,4 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 - Decide whether listings that state no edition (note "рік у пропозиції не вказано") stay accepted.
 
 ## Next step
-MVP milestones M0–M9 are done. Next: a new batch through the full flow (`inbox/<batch>/` → `wtb identify` … `wtb publish`), or the owner's open items above. Risk: rclone's shared Google client ID is being retired during 2026; fallbacks in stages/upload-export.md.
+MVP milestones M0–M9 are done. `wtb publish` now writes one Drive folder per batch (`<batch>/screenshots/` + `<batch>/table-online.xlsx`, owner 2026-11-27); `test-11-27-75` stays as published in M9. Next: a new batch through the full flow (`inbox/<batch>/` → `wtb identify` … `wtb publish`), or the owner's open items above. Risk: rclone's shared Google client ID is being retired during 2026; fallbacks in stages/upload-export.md.

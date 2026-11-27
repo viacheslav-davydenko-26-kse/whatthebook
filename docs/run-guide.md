@@ -38,7 +38,7 @@ which gates are done at any point.
 | 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (✓, or ✗ and a reason), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
 | 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `reports/BATCH_YYYY-MM-DD/` and `reports/BATCH_YYYY-MM-DD.zip`, then checks every link and file (must say 0 problems) |
 | 6 confirm report | open `reports/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
-| 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | screenshots not on Drive yet are uploaded and shared (the M5 consent applies); it writes `table-online.xlsx` into the report folder (Drive links), checks it, rebuilds the zip, then **asks** before uploading the workbook next to the screenshots (every time). It reads the sha256 back and opens 5 links with no Google session |
+| 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | it **asks** before creating the Drive folder `BATCH/` in the shared folder, uploading the screenshots into `BATCH/screenshots/` and sharing each by link; then it writes `table-online.xlsx` into the report folder (links to those screenshots), checks it, rebuilds the zip and **asks** again before uploading it to `BATCH/`. It reads the sha256 back and opens 5 links with no Google session |
 
 A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
 gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
@@ -56,11 +56,12 @@ path. To check a copy somewhere else (e.g. after unzipping): `uv run wtb report-
 day replaces that day's folder and zip once the new one is complete.
 
 **Online copy (step 7).** `table-online.xlsx` is `table.xlsx` with each price link opening the Drive file of that
-screenshot (the same links as `output/catalogue.xlsx`) and the `meta` row `посилання` saying so; nothing else
-differs. On Drive it is `<report name>_table-online.xlsx` in the screenshots folder; its sharing is not changed,
-so it opens for whoever can open that folder. A rebuilt report needs `wtb publish` again (`wtb status` shows
-`publish stale`); a workbook with other bytes is uploaded as `…-<sha8>.xlsx`, never over the old one. Answering
-`n` uploads nothing and records nothing; the local file stays.
+screenshot in the batch's Drive folder and the `meta` row `посилання` saying so; nothing else differs. On Drive:
+`<shared folder>/BATCH/screenshots/B###/*.jpg` (each shared by link) and `BATCH/table-online.xlsx` (sharing not
+changed, so it opens for whoever can open the shared folder). A rebuilt report needs `wtb publish` again
+(`wtb status` shows `publish stale`); a file with other bytes at the same path is uploaded as `…-<sha8>`, never
+over the old one. Answering `n` uploads nothing and records nothing; the local file stays. Batch
+`test-11-27-75` was published before this layout, into the M5 screenshots folder.
 
 The steps below are the single stages the batch flow is built on. They still work on their own.
 

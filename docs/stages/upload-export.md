@@ -49,22 +49,43 @@
 - Gate `report` (`wtb confirm report`): the newest folder of the batch must be built from the current content
   (a fingerprint of both gates and the IDs, stored in the manifest) and pass the check; the owner answers y/N.
 
-## Online publish (M9, `stages/publish.py`)
+## Online publish (`stages/publish.py`, revised 2026-11-27)
+One Drive folder per batch, in the root of the rclone remote (the folder shared with the owner). Owner's
+request after M9: the batch folder holds the screenshots and the workbook that links to them, so one batch
+is one folder online, like the report folder locally.
+
+```
+<shared folder>/
+  <batch>/                       config [publish] folder, default "{batch}"
+    screenshots/B###/<file>.jpg  the report's screenshots, same layout as reports/<batch>_<date>/screenshots/
+    table-online.xlsx            table.xlsx, price links -> the files above
+```
+
 - `wtb publish BATCH` needs gate `report` (current) and the newest report folder passing `check_report`.
-- Screenshots: the report's screenshots go through stage 7 (`upload.upload`): keyed by sha256, so bytes already on
-  Drive are not uploaded again; the cached M5 consents (`drive-upload`, `drive-share`) apply. Every screenshot
-  must end up recorded and shared, or nothing is published.
+- Asking: before it creates the folder, uploads screenshots or shares them, it asks one y/N question listing
+  what will happen; before it uploads the workbook it asks again. Every run; nothing is cached as consent.
+  A run with nothing to change asks nothing.
+- The folder: found by name in the root (two with the same name: stop), or created with `rclone mkdir
+  <batch>/screenshots`. Listing: `lsjson -R --hash` of `<batch>/screenshots`. The listing is the truth on
+  every run; stage `publish-drive`/`<batch>` caches the folder ID and each placed file (path, ID, sha256,
+  shared), so a killed run resumes: files already there with the same sha256 are adopted, sharing continues
+  where it stopped.
+- Screenshots: one `copy --files-from-raw` for the new ones. A path already holding other bytes is never
+  overwritten; the new file goes to `<stem>-<sha8>.jpg`. After the copy, Drive's sha256 must equal the
+  manifest's. Each screenshot gets "anyone with the link can view" (`rclone link`); the batch folder and the
+  shared root keep their sharing.
 - `table-online.xlsx` is a copy of the report's `table.xlsx` (openpyxl load → save) in which each price link is
-  replaced by the `DriveFile` link of that screenshot's sha256, and the `meta` row `посилання` by the Drive
-  sentence of `wtb export` (`export.DRIVE_NOTE`). It is listed in `manifest.json` under `online` (file, sha256),
-  so `check_report` accepts it, and the zip is rebuilt with it.
-- Checks before the upload (`check_online`, `check_listing`, `diff_tables`): every price cell links to the shared
-  Drive file of its manifest screenshot's sha256; every hyperlink is a Drive link; the Drive listing has each
-  file ID with that sha256; the two workbooks are equal in every cell's value, number format, font and link
-  presence, column widths and frozen panes, except link targets and the `посилання` row.
-- The workbook goes into the screenshots folder as `<report name>_table-online.xlsx`. The CLI asks every time it
-  would upload; the exact bytes already on Drive under that name are adopted with no question; a different file
-  with that name is never overwritten (`-<sha8>` suffix). After the upload the listing's sha256 must equal the
-  local one. The workbook's sharing is not changed (it opens for whoever can open the folder).
+  replaced by the link of its screenshot in the batch folder, and the `meta` row `посилання` by the Drive sentence
+  (`export.DRIVE_NOTE`, folder `<batch>/screenshots`). It is listed in `manifest.json` under `online` (file,
+  sha256), so `check_report` accepts it, and the zip is rebuilt with it.
+- Checks before the workbook upload (`check_online`, `check_listing`, `diff_tables`): every price cell links to
+  the shared batch-folder file of its manifest screenshot; every hyperlink is a Drive link; the listing has
+  each file at its path with that ID and sha256; the two workbooks are equal in every cell's value, number
+  format, font and link presence, column widths and frozen panes, except link targets and the `посилання` row.
+- The workbook goes to `<batch>/table-online.xlsx` (same never-overwrite rule: `table-online-<sha8>.xlsx`); its
+  sha256 is read back from the listing. Its sharing is not changed.
 - Then N (default 5) random screenshot links are opened with no Google session and their "anyone" permission is
-  read back; a failure stops before the publish is recorded.
+  read back; a failure stops before the publish is recorded (stage `publish`/`<batch>`).
+- Independent of stage 7: `wtb upload` and `output/catalogue.xlsx` keep the M5 folder
+  `WhatTheBook screenshots <date>`. Batch `test-11-27-75` was published by the first M9 version into that M5
+  folder (`test-11-27-75_2026-11-27_table-online.xlsx`) and is not re-published.
