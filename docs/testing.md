@@ -13,7 +13,7 @@
 | Edition compatibility and offer filtering | table-driven cases (Kindle, set vs single volume, publisher aliases, year ±1) |
 | Price parsing | `$1,234.56`, `£8.97`, `US$ 12.00`, `EUR 9,50`, bare numbers → UAH |
 | Export | golden workbook: values, number formats, hyperlinks, sheet names, widths |
-| Store and resume | kill-and-rerun simulation: completed items are not recomputed |
+| Store and resume | `tests/test_resume_offline.py`: `wtb ingest` SIGKILLed mid-stage and rerun (compares `updated_at`); offers interrupted between attempts (ok/none kept, blocked retried); a complete cache starts no browser; atomic writes |
 
 ## Identification accuracy: ground-truth set
 - **File:** `tests/groundtruth.yaml`.

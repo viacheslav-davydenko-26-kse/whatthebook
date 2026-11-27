@@ -7,8 +7,8 @@ WhatTheBook turns a folder of photos of physical books into an Excel catalogue: 
 uv sync                          # install
 uv run pytest                    # offline tests (default)
 uv run pytest -m live            # live tests: hit real sites, opt-in only
-uv run wtb run <photos_dir>      # full pipeline, resumable
-uv run wtb <stage> [--redo]      # one stage: ingest|lens|candidates|resolve|review|offers|capture|upload|export
+uv run wtb run <photos_dir>      # stages 0-4 (ingest, Lens, resolve, review queue); resumable
+uv run wtb ingest|lens|resolve <photos_dir>  # one identification stage (lens --redo; resolve --offline)
 uv run wtb review export|import  # human review queue (work/review.xlsx)
 uv run wtb offers [--book ID]    # stages 5-6: prices + screenshots, one browser per site in parallel (live, resumable)
 uv run wtb offers-report         # rebuild output/offers reports + output/index.html offline
@@ -18,10 +18,10 @@ uv run wtb export                # stage 8: output/catalogue.xlsx, then re-check
 uv run wtb index                 # output/index.html: book -> photo -> attempts -> screenshots -> raw pages
 uv run wtb proof build|import    # proof.xlsx: every price link -> its screenshot, OCR-checked; owner verdicts
 uv run wtb qa sample             # contact sheets of random screenshots (output/offers/qa/)
-uv run wtb eval identify         # accuracy against tests/groundtruth.yaml
-uv run wtb --offline ...         # replay from cache, no browser
+uv run wtb eval-identify <photos_dir> --offline  # accuracy against tests/groundtruth.yaml
+WTB_WORK_DIR=<dir> uv run wtb ...  # scratch work/ cache (tests, resume checks)
 ```
-(The CLI is built milestone by milestone; see docs/status.md for what exists.)
+End-to-end order, checks and resume rules: docs/run-guide.md.
 
 ## Hard rules
 - **Ask the owner before:** any paid API call (Claude adapter included), creating accounts, the first Drive upload, and any change to Drive sharing.
@@ -38,9 +38,10 @@ uv run wtb --offline ...         # replay from cache, no browser
 
 ## Docs (read on demand)
 - `docs/status.md`: **read first**; milestone progress, open items, next step.
+- `docs/run-guide.md`: how to run the whole pipeline, stop and resume it, troubleshoot.
 - `docs/milestones-1-2-conclusion.md`: what was done and learned in M1–M2, open issues; read before M3+.
 - `docs/spikes/`: full M1/M2 spike reports with numbers and audit findings.
-- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md`, `m4-offers-capture.md`, `m5-drive-export.md`).
+- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md`, `m4-offers-capture.md`, `m5-drive-export.md`, `m6-hardening.md`).
 - `docs/overview.md`: goal, scope, key rules from the owner's notes.
 - `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
 - `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.

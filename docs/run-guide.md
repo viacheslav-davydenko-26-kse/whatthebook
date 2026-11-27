@@ -1,0 +1,100 @@
+# Run guide
+
+How to go from a folder of book photos to `output/catalogue.xlsx`, written for someone who has not run
+WhatTheBook before. Every command runs from the repo root. Stages cache per item in `work/state.db`, so
+you can stop at any point (Ctrl-C, closed laptop, killed process) and run the same command again: see
+[Stopping and resuming](#stopping-and-resuming).
+
+Machine time is set by the pacing in `config.toml`: Lens waits 25–45 s per photo (about 45 min for 75
+photos); the shops wait 8–15 s per request (M4: about 106 min of site attempts for 69 books in the old
+sequential mode; the parallel default is faster); the Drive upload took about 40 min for 161 files. Two
+steps need a human: the review queue and the proof sheet.
+
+## 1. One-time setup
+
+| What | How | Check |
+|---|---|---|
+| Python deps | `uv sync` | `uv run pytest` → all pass, offline, ~15 s |
+| Chromium | the path in `config.toml` `[browser] binary` (default `/usr/bin/chromium`) | `/usr/bin/chromium --version` |
+| `.env` | `cp .env.example .env`; set `WTB_DRIVE_FOLDER_ID` (the part after `/folders/` in the shared folder's URL). Leave `ANTHROPIC_API_KEY` empty: paid, never used without the owner's approval | — |
+| rclone (Drive upload only) | install rclone; `rclone config` → new remote named `wtb`, type `drive`, scope `drive` (full: `drive.file` cannot write into a folder someone else owns), `root_folder_id` = `WTB_DRIVE_FOLDER_ID`; sign in once in the browser | `rclone lsjson wtb: --dirs-only` lists the folder |
+| Photos | one folder of `.jpg/.jpeg/.png/.webp`; one book per photo, or several photos of one book taken within 3 minutes (they are grouped). Keep them under `.local/` (never committed) | — |
+
+The browser is **visible** on purpose. The first live run creates `.browser-profile/` (cookies, consent,
+eBay delivery location); the parallel offers run copies it once per site to `.browser-profile-<site>/`.
+If a site shows a cookie banner or a location prompt the first time, answer it by hand in that window.
+
+## 2. The run, stage by stage
+
+Replace `PHOTOS` with your photo folder (the M3 set is `.local/assets/books_photos`).
+
+| # | Command | Live? | What it does | Check before going on |
+|---|---|---|---|---|
+| 0–4 | `uv run wtb run PHOTOS` | yes (Google Lens) | ingest (hash, EXIF rotation, `work/norm/`), Lens per photo, Open Library / Google Books lookups, scoring and grouping, writes `output/identify/` and the review queue `work/review.xlsx` | `output/identify/summary.json`: `photos_covered` = number of photos, `lens_failed` empty; log in `output/logs/lens.log` |
+| review | open `work/review.xlsx`; for every row set `action` (accept, override with the corrected fields, reject, exception, or add for a book the pipeline missed); save; then `uv run wtb review import --src PHOTOS` | no | applies the human decisions, rewrites `output/identify/books.csv` | "statuses now:" has no `pending_review` left |
+| 5–6 | `uv run wtb offers` | yes (5 shops, one browser per shop in parallel) | cheapest qualifying **used** offer per site, 3 sites per book, each with a cleaned, outlined screenshot; writes `output/offers/` and `output/index.html` | last log line `summary:`; `output/offers/summary.json` → `blocked_or_error` empty (else run `wtb offers` again: only those are retried) |
+| audit | `uv run wtb proof build`, open `output/offers/proof.xlsx`, fill `Ваш висновок` for every row (✓ or "✗ reason"), save, `uv run wtb proof import`, then `uv run wtb offers-report` | no | every price → its screenshot, OCR-checked; a ✗ makes the price an exception (never priced) | "rows needing a human look: 0" after build; "no verdict 0" after import |
+| 7 | `uv run wtb upload` | yes (Drive via rclone) | uploads exactly the priced screenshots into the dated subfolder of the shared folder and shares each file by link. **Asks** before the first upload and before sharing (the answer is remembered) | last lines `problems 0`, and the 5 random links "open without sign-in" |
+| 8 | `uv run wtb export` | no | writes `output/catalogue.xlsx` (sheets Каталог, нема пропозицій, перевірка, винятки, meta), then reopens it and checks every price cell and link | `check: 0 problems` (the command exits 1 otherwise) |
+
+Open `output/index.html` at any point after stage 5: one card per book, photo → identification → each
+site's attempt → price, screenshot, raw pages. `output/README.md` maps every folder.
+
+**Single stages** (same caching): `wtb ingest PHOTOS`, `wtb lens PHOTOS`, `wtb resolve PHOTOS --offline`,
+`wtb offers --book <id>`, `wtb offers --sites abebooks,ebay`, `wtb offers-report`, `wtb index`,
+`wtb upload --limit 1` (a test file), `wtb export --out other.xlsx`. `uv run wtb <command> --help` lists
+every option.
+
+## 3. When a captcha or block appears
+
+The run pauses and the terminal says so. Solve it **by hand** in the visible browser window; the run
+continues by itself. After `[browser] captcha_wait` seconds (600) without a solution, the item is cached
+as `blocked` and the run moves on; the next run retries it. Never install a solver or a proxy
+(CLAUDE.md). 0 captchas were seen on the shops and 1 on Lens across M3–M5.
+
+## 4. Stopping and resuming
+
+Stop any time with Ctrl-C, or kill the process. Rerun **the same command**; nothing else is needed.
+
+| Stage | What is cached, per item | After a kill, the rerun… |
+|---|---|---|
+| ingest | photo (`ingest`, key = sha256 of the file) + `work/norm/<id>.jpg` | skips every photo already ingested |
+| Lens | one result per photo (`lens-en`) | skips photos with a non-empty result; retries `blocked`/`failed` |
+| candidates/resolve | every HTTP answer from Open Library / Google Books (`work/raw/biblio/`) | recomputes scoring and grouping for all photos (offline, seconds: it is a whole-set step), with no new HTTP request |
+| review, proof | owner decisions and verdicts (`review`, `verdict:*`) | keeps them; re-importing the same sheet changes nothing |
+| offers | one `SiteAttempt` per (book, site) (`offers:<site>`) | skips `ok`, `none` and `exception`; retries `blocked` and `error`, and the books not reached |
+| upload | one `DriveFile` per screenshot sha256 (`drive`) + the folder id | skips uploaded files; a file that reached Drive before the kill but was not recorded is adopted (same name, same sha256), never uploaded twice |
+| export, reports, index | nothing (rebuilt from the cache) | rewrites the file. Every report, workbook, normalised photo and screenshot is written to a temporary file and renamed, so a kill never leaves a half-written `catalogue.xlsx` |
+
+To redo on purpose: `wtb lens PHOTOS --redo`, `wtb offers --redo [--book ID]` (ignores the cached
+attempts). A price wrongly captured: `wtb offers-exception BOOK_ID SITE --reason "..."`, never edit the
+workbook by hand.
+
+**Checked in M6:** `wtb ingest` on the 75 real photos, killed with SIGKILL after 25 photos in a scratch
+cache: the rerun ingested the other 50 and left all 25 `updated_at` stamps unchanged; a third run
+recomputed 0 of 75 (1.7 s). `tests/test_resume_offline.py` repeats the SIGKILL test on synthetic photos
+in every `uv run pytest` and interrupts offers, Lens and upload with fakes. Report:
+[milestones/m6-hardening.md](milestones/m6-hardening.md).
+
+**Scratch cache:** `WTB_WORK_DIR=/some/dir uv run wtb ...` uses another `work/` (and `state.db`) without
+touching the real one. `output/` is not redirected, so use it for offline stages (ingest, resolve).
+
+## 5. Adding photos later
+
+Put the new photos in the same folder and run the stages again in order (`run`, review import, `offers`,
+proof, `upload`, `export`). Only the new photos and books are searched; existing prices and Drive links
+stay. A recapture is uploaded under a new name (`<name>-<sha8>.jpg`): a file a workbook already links to
+is never overwritten.
+
+## 6. Troubleshooting
+
+| Symptom | Cause / fix |
+|---|---|
+| `no resolved books cached` | run `wtb run PHOTOS` (or `wtb resolve PHOTOS`) first |
+| `N screenshots missing` in upload | a file in `output/offers/screens/` was moved or deleted; `wtb offers-report` then `wtb offers --book ID` recaptures it |
+| upload fails with an OAuth error | rclone's shared Google client ID is being retired during 2026; fallbacks in [stages/upload-export.md](stages/upload-export.md) |
+| `check: N problems` after export | the listed cells disagree with their screenshot or link; do not hand-edit, fix the cause (usually a missing upload) and export again |
+| Google Books `daily quota exhausted` | the client stops calling it for the rest of the run; rerun the next day, or add a free `GOOGLE_BOOKS_API_KEY` |
+| a shop's worker stopped (browser closed) | only that shop stops; its books stay pending; rerun `wtb offers` |
+
+Before calling a milestone or a delivery done, run `/verify` (see `.claude/skills/verify/`).

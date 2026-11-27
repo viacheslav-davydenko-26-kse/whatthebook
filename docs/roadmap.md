@@ -10,7 +10,7 @@ The riskiest assumptions are tested first, as spikes. Each milestone ends with `
 | M3 ✅ | **Identify all 75 photos**: ingest → lens → candidates → resolve → review queue | ≤ 15 review items; a 10-book random spot-check of auto-accepted books has 0 wrong |
 | M4 ✅ | **Offers + capture for all books** | Every filled price has a passing screenshot; blocked sites and items are listed, never silently missing |
 | M5 ✅ | **Drive upload + export** (ask before the first upload and before sharing) | Every price cell opens its Drive file; workbook passes golden checks; `ціна середня` empty, `валюта` matches the price cells |
-| M6 | **Hardening** | Resume-after-kill test passes; offline suite green; run guide in docs |
+| M6 ✅ | **Hardening** | Resume-after-kill test passes; offline suite green; run guide in docs |
 
 The pass bars for M1 and M2 were approved by the owner on 2026-11-26.
 

@@ -25,8 +25,10 @@ Data models are in [data-model.md](data-model.md).
 ## Resumability
 
 - **Cache:** every stage writes its result to SQLite (`work/state.db`), keyed by `(item_id, stage, stage_version)`. Large artefacts (raw HTML, screenshots, normalised photos) are files under `work/`, and the database stores their paths.
-- **Idempotent stages:** a stage skips items that already have a cached result for the current `stage_version`. Bumping a stage's version, or `--redo <stage>`, recomputes that stage and invalidates what depends on it.
-- **Failure handling:** a crash, block or Ctrl-C loses at most the item in progress. A stage records `status = ok | blocked | failed | pending_review`, so a later run retries only what is not `ok`.
+- **Idempotent stages:** ingest, Lens, offers and upload skip items that already have a final cached result for the current `stage_version` (offers: `ok`, `none`, `exception`; Lens: a non-empty `ok`). Candidates and resolve are whole-set steps (grouping looks across photos): they recompute every run, offline and in seconds, from the cached Lens results and HTTP answers. Bumping a stage's version, or `wtb lens --redo` / `wtb offers --redo`, recomputes that stage; dependent stages are not invalidated automatically (rerun them in order, see [run-guide.md](run-guide.md)).
+- **Failure handling:** a crash, block, Ctrl-C or SIGKILL loses at most the item in progress: each result is committed to SQLite as soon as it exists. A stage records `status = ok | none | blocked | failed | error | pending_review`, so a later run retries only what is not final. Verified in M6 by killing `wtb ingest` mid-stage (`tests/test_resume_offline.py`, [milestones/m6-hardening.md](milestones/m6-hardening.md)).
+- **Crash-safe files:** reports, workbooks (`catalogue.xlsx`, `proof.xlsx`, `review.xlsx`), `index.html`, normalised photos, screenshots and the HTTP cache are written to a temporary file and renamed into place (`fsutil.atomic_path`), so a kill never leaves a half-written file that a later stage or the owner would read.
+- **Scratch cache:** `$WTB_WORK_DIR` replaces `[paths] work_dir` for one command (tests and resume checks use it; `output/` is not redirected).
 - **Offline replay:** raw responses are kept so that parsers and scoring can be re-run with `--offline` without touching live sites. The same files become test fixtures.
 
 ## Browser
