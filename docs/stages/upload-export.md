@@ -15,10 +15,7 @@
 - openpyxl, not pandas: pandas cannot write per-cell hyperlinks and number formats.
 - Layout, headers and number formats are described in [../data-model.md](../data-model.md#workbook-layout-export).
 - Prices are numeric cells with a currency number format and a hyperlink. The value is `Screenshot.visible_price`.
-- **Average (H):**
-  - converts each price to USD with the ECB reference rate of the run date;
-  - rates are fetched once and stored in `work/` and on the `meta` sheet;
-  - the ECB doesn't publish UAH, so a UAH price is converted through a manually configured rate or left out of the average, with a note.
+- **Average (H): not computed** (owner, 2026-11-27). The header stays and the cells are empty; no exchange rates are fetched. To make it easy by hand: E–G hold plain numbers in the site's currency, column I `валюта` names the currencies, and the `meta` sheet says how to average (`=AVERAGE(E2:G2)` for a one-currency row; convert first for a mixed row). In the M4 data 53 of 62 priced rows have one currency.
 - Column widths are copied from the reference workbook (A≈12, B≈54, C≈14, D≈9, E–H≈14–17). Headers are frozen.
 - If links still point at local files (upload not done yet), they are `file://` links and the `meta` sheet says so.
 - Golden-file tests compare values, formats and hyperlinks. See [../testing.md](../testing.md).

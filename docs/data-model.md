@@ -81,7 +81,8 @@ Follows the reference workbook's column order and Ukrainian headers. Prices are 
 | C | рік | int (no "?": an unconfirmed edition is shown by the note "видання не підтверджено", owner 2026-11-27) |
 | D | кількість | int, default 1 |
 | E–G | ціна 1–3 | number with currency number format (`[$$-409]#,##0.00`, `[$£-809]#,##0.00`, `#,##0.00 [$₴-422]`…), hyperlink to the Drive file |
-| H | ціна середня | USD average of the filled prices, converted at that day's ECB rate |
+| H | ціна середня | header kept, cells **empty**: the average is left to people (owner, 2026-11-27) |
+| I | валюта | currency of E–G: one code when they agree (`USD`), else the codes in column order (`USD, GBP`). A one-currency row is averaged with `=AVERAGE(E2:G2)`; a mixed row needs a conversion first |
 
 Sheets:
 
@@ -89,6 +90,6 @@ Sheets:
 - `нема пропозицій`: books with no offers on any site (blocked sites don't count as "no offers").
 - `перевірка`: books still pending review or rejected.
 - `винятки`: exceptions kept out of pricing (sets, journal issues, stray volumes) for research by hand or more photos later.
-- `meta`: run date, ECB rates used, pipeline version, counts.
+- `meta`: run date, pipeline version, counts, and how to fill `ціна середня` by hand.
 
 In legacy data, a bare number with no currency means UAH.

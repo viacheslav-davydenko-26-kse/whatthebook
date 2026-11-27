@@ -231,6 +231,12 @@ def _thumb(src: np.ndarray, out: Path, max_w: int, max_h: int) -> Path:
     return out
 
 
+def currencies(attempts) -> str:
+    """Column I `валюта`: one code when all prices share it ("USD"), else the codes of E-G in order."""
+    codes = [a.currency for a in attempts]
+    return codes[0] if len(set(codes)) == 1 else ", ".join(codes)
+
+
 def _verdict(store, a: SiteAttempt) -> tuple[str, str]:
     """The owner's cached verdict for this offer, so a rebuild keeps what was filled in."""
     from ..models import PriceVerdict
@@ -276,6 +282,9 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
         ("Каталог (демо)", "Так виглядатиме таблиця M5. Клітинки ціна 1–3 відкривають локальний скриншот "
                            "(у M5 — посилання на Google Drive). Після запису файл перечитано: кожне посилання "
                            "веде на скриншот тієї ж книги з тією ж ціною."),
+        ("ціна середня", "Не рахується програмою (колонка H порожня). Ціни 1–3 — числа у валюті сайту; колонка "
+                         "«валюта» показує валюти. Якщо валюта одна: =AVERAGE(E2:G2). Якщо різні — спершу "
+                         "перевести в одну валюту."),
     ]
     for k, v in lines:
         ws0.append([k, v])
@@ -293,8 +302,10 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
 
     # --- catalogue demo (M5 layout, local links)
     ws = wb.create_sheet("Каталог (демо)")
+    # H stays empty: the average is left to people (owner, 2026-11-27); I lists the currencies of E-G so a
+    # single-currency row can be averaged directly with =AVERAGE(E2:G2)
     ws.append(["Примітка", "Автор, назва", "рік", "кількість", "ціна 1", "ціна 2", "ціна 3", "ціна середня",
-               "автоперевірка", "book_id"])
+               "валюта", "автоперевірка", "book_id"])
     by_book: dict[str, list[PriceRow]] = {}
     for r in rows:
         by_book.setdefault(r.book.id, []).append(r)
@@ -304,7 +315,7 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
             continue
         year = b.year or ""  # a number: uncertainty is the row's note (owner, 2026-11-27)
         ws.append([notes.get(b.id, ""), f"{b.author}. {b.title}" if b.author else b.title, year, b.quantity,
-                   None, None, None, None, "", b.id])
+                   None, None, None, None, currencies(r.a for r in prs), "", b.id])
         i = ws.max_row
         for r in prs:
             c = ws.cell(i, 4 + r.col, float(r.a.price))
@@ -312,10 +323,9 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
             c.hyperlink = str(Path(r.a.screenshot).resolve().relative_to(base.resolve()))
             c.font = Font(color="0B57D0", underline="single")
         issues = [f"ціна {r.col}: {'; '.join(r.issues)}" for r in prs if r.issues]
-        ws.cell(i, 9, "✓" if not issues else " | ".join(issues))
-        ws.cell(i, 9).fill = green if not issues else red
-        ws.cell(i, 8, "M5 (курс ЄЦБ)").font = Font(color="888888", italic=True)
-    for col, w in zip("ABCDEFGHIJ", [24, 60, 8, 9, 13, 13, 13, 14, 50, 14]):
+        ws.cell(i, 10, "✓" if not issues else " | ".join(issues))
+        ws.cell(i, 10).fill = green if not issues else red
+    for col, w in zip("ABCDEFGHIJK", [24, 60, 8, 9, 13, 13, 13, 14, 12, 50, 14]):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "A2"
     for c in ws[1]:
@@ -393,7 +403,7 @@ def readback(out_xlsx: Path, store, rows: list[PriceRow]) -> list[str]:
     by_file = {Path(r.a.screenshot).resolve(): r for r in rows}
     problems, n = [], 0
     for row in ws.iter_rows(min_row=2):
-        book_id = row[9].value
+        book_id = row[10].value
         for cell in row[4:7]:
             if cell.value is None:
                 continue

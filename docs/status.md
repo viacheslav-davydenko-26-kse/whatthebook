@@ -29,4 +29,4 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 - Decide whether listings that state no edition (note "рік у пропозиції не вказано") stay accepted.
 
 ## Next step
-M5: Drive upload + export. Needs a Google Cloud project and OAuth client (owner has none yet); ask before the first upload and before sharing. The workbook takes prices from `output/offers/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes.
+M5: Drive upload + export. Needs a Google Cloud project and OAuth client (owner has none yet); ask before the first upload and before sharing. The workbook takes prices from `output/offers/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes. Column H `ціна середня` stays empty (not computed); column I `валюта` lists the currencies of E–G (owner, 2026-11-27).

@@ -9,10 +9,10 @@
 | Captchas | The run pauses for the owner to solve them by hand. No automated solvers. |
 | The 3 price columns | Cheapest qualifying used offer on **3 different sites**. Sites are tried in priority order. |
 | Uncertain edition or year | Best-match edition (same work, language, publisher evidence). An unconfirmed year is written `1962?` with a note. No edition evidence at all → review. A different language or translation is always a different book. |
-| Currency / storefront / shipping | Native currency as shown on the page; shipping excluded. Fixed storefronts: abebooks.com, amazon.com, ebay.com, worldofbooks.com (GBP), thriftbooks.com. Average in USD at the ECB rate of the day. |
+| Currency / storefront / shipping | Native currency as shown on the page; shipping excluded. Fixed storefronts: abebooks.com, amazon.com, ebay.com, worldofbooks.com (GBP), thriftbooks.com. ~~Average in USD at the ECB rate of the day~~: the average is not computed (2026-11-27, see M4 decisions). |
 | Bare number without currency | Means UAH (e.g. reference workbook cell F19 = 816). |
 | Multi-volume sets | One row per set; quantity = number of copies of the set; prices for the whole set; missing volumes noted; stray volumes get their own row. |
-| Workbook | New workbook in the reference layout (Ukrainian headers, columns A–H), numbers rather than text for prices, average filled, extra sheets `перевірка` and `meta`. Not appended to the reference workbook. |
+| Workbook | New workbook in the reference layout (Ukrainian headers, columns A–H), numbers rather than text for prices, average column left empty (2026-11-27), extra sheets `перевірка` and `meta`. Not appended to the reference workbook. |
 | Google Drive | OAuth as the owner, `drive.file` scope, a folder the owner owns, "anyone with link can view". Ask before the first upload and before any sharing change. |
 | Manual review budget | Up to ~15 items per 75 photos. |
 | Scale | Hundreds of photos, no hard deadline. |
@@ -47,6 +47,7 @@
 | amazon.co.uk | Out of scope: the Amazon storefront stays amazon.com (2026-11-26). |
 | Speed | Each site runs in its own browser in parallel; per-domain pacing unchanged. Lowering the pacing itself is pending the owner's approval. |
 | Edition note and year "?" | The owner checked every price in `proof.xlsx` (photo next to the shop page). A book whose prices are all accepted there is edition-confirmed and loses "видання не підтверджено"; "пропозицій: N з 3" and "рік у пропозиції не вказано" stay. The catalogue year is a plain number; "?" stays only in internal reports. |
+| Average price (column H) | Not computed by the program: no exchange rates. The header stays, cells are empty; a `валюта` column lists the currencies of E–G so people can average by hand. |
 
 ## Alternatives considered
 
