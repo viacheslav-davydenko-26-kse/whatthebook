@@ -49,6 +49,17 @@
 | Edition note and year "?" | The owner checked every price in `proof.xlsx` (photo next to the shop page). A book whose prices are all accepted there is edition-confirmed and loses "видання не підтверджено"; "пропозицій: N з 3" and "рік у пропозиції не вказано" stay. The catalogue year is a plain number; "?" stays only in internal reports. |
 | Average price (column H) | Not computed by the program: no exchange rates. The header stays, cells are empty; a `валюта` column lists the currencies of E–G so people can average by hand. |
 
+## M7–M9 decisions (2026-11-27): batches, gates, report, publish
+
+| Topic | Decision |
+|---|---|
+| Inbox | One folder of photos per batch: `inbox/<batch>/`; the batch name is the folder name. The M3 photos are batch `m3-75` (copied in with `wtb batch adopt`; the cache is keyed by file bytes, so nothing is re-run) |
+| Gate 2.1 | The gate sheet lists **every** book. Rows the program is sure about come pre-filled `accept`; uncertain rows have an empty action; the owner's earlier decisions come back as made. Price search refuses to run until every row has an action and the owner confirms. An `accept` on an `auto_flagged` row is a confirmation only: the status and the note "видання не підтверджено" stay until the proof sheet confirms the edition |
+| Gate 2.2 | The proof sheet (`proof-<batch>.xlsx`) is the final confirmation: every price needs a verdict, then the owner confirms |
+| Report folder | `reports/<batch>_<YYYY-MM-DD>/` plus a `.zip`; self-contained, relative links only |
+| Workbooks | `table.xlsx` (local links) and `table-online.xlsx` (Drive links) in the report folder replace `output/catalogue.xlsx`; the M5 catalogue stays as a record |
+| Drive scope | Only the screenshots and `table-online.xlsx` go to Drive; photos and `index.html` stay in the local folder and the zip. The workbook upload asks every time |
+
 ## Alternatives considered
 
 | Option | Verdict | Why |

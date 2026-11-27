@@ -24,7 +24,29 @@ The browser is **visible** on purpose. The first live run creates `.browser-prof
 eBay delivery location); the parallel offers run copies it once per site to `.browser-profile-<site>/`.
 If a site shows a cookie banner or a location prompt the first time, answer it by hand in that window.
 
-## 2. The run, stage by stage
+## 2. The batch flow (M7)
+
+Put one folder of photos in `inbox/<batch>/` (the folder name is the batch name: letters, digits, `.`,
+`_`, `-`). Then run these commands in order. Each one tells you the next. `uv run wtb status <batch>` shows
+which gates are done at any point.
+
+| Step | Command | Live? | What you do |
+|---|---|---|---|
+| 1 identify | `uv run wtb identify BATCH` | yes (Lens, only for photos not cached; the browser opens only then) | wait; it writes the gate sheet `work/batches/BATCH/review.xlsx` with **every** book |
+| 2 gate 2.1 | open the gate sheet, give every row an `action` (rows the program is sure about say `accept` already; check them; the rows on top are the ones it is unsure about), save, then `uv run wtb confirm identify BATCH` | no | read the split it prints (priced / exceptions / rejected), answer `y` |
+| 3 capture | `uv run wtb capture BATCH` | yes (5 shops in parallel) | wait; it ends by writing the proof sheet `output/offers/proof-BATCH.xlsx`. If sites were blocked, run it again |
+| 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (✓, or ✗ and a reason), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
+
+A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
+gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
+
+Existing photo folders: `uv run wtb batch adopt NAME --from DIR` copies them into `inbox/NAME/`. The M3
+photos are batch `m3-75`: `uv run wtb batch adopt m3-75 --from .local/assets/books_photos`. Everything is
+reused from the cache (Lens, lookups, decisions, prices, verdicts), so steps 1–4 take seconds.
+
+The steps below are the single stages the batch flow is built on. They still work on their own.
+
+## 3. The run, stage by stage
 
 Replace `PHOTOS` with your photo folder (the M3 set is `.local/assets/books_photos`).
 
@@ -47,14 +69,14 @@ site's attempt → price, screenshot, raw pages. `output/README.md` maps every f
 `wtb upload --limit 1` (a test file), `wtb export --out other.xlsx`. `uv run wtb <command> --help` lists
 every option.
 
-## 3. When a captcha or block appears
+## 4. When a captcha or block appears
 
 The run pauses and the terminal says so. Solve it **by hand** in the visible browser window; the run
 continues by itself. After `[browser] captcha_wait` seconds (600) without a solution, the item is cached
 as `blocked` and the run moves on; the next run retries it. Never install a solver or a proxy
 (CLAUDE.md). 0 captchas were seen on the shops and 1 on Lens across M3–M5.
 
-## 4. Stopping and resuming
+## 5. Stopping and resuming
 
 Stop any time with Ctrl-C, or kill the process. Rerun **the same command**; nothing else is needed.
 
@@ -66,6 +88,7 @@ Stop any time with Ctrl-C, or kill the process. Rerun **the same command**; noth
 | review, proof | owner decisions and verdicts (`review`, `verdict:*`) | keeps them; re-importing the same sheet changes nothing |
 | offers | one `SiteAttempt` per (book, site) (`offers:<site>`) | skips `ok`, `none` and `exception`; retries `blocked` and `error`, and the books not reached |
 | upload | one `DriveFile` per screenshot sha256 (`drive`) + the folder id | skips uploaded files; a file that reached Drive before the kill but was not recorded is adopted (same name, same sha256), never uploaded twice |
+| identify / confirm (batch) | the batch record (`batch`), its book list (`books`, `batch:<name>`), each gate (`gate`, `<batch>:<gate>`) | `identify` reuses every cached result; `confirm` stores nothing until every row has an action and records the gate only after `y` (a kill before that leaves the gate pending: run it again) |
 | export, reports, index | nothing (rebuilt from the cache) | rewrites the file. Every report, workbook, normalised photo and screenshot is written to a temporary file and renamed, so a kill never leaves a half-written `catalogue.xlsx` |
 
 To redo on purpose: `wtb lens PHOTOS --redo`, `wtb offers --redo [--book ID]` (ignores the cached
@@ -81,14 +104,14 @@ in every `uv run pytest` and interrupts offers, Lens and upload with fakes. Repo
 **Scratch cache:** `WTB_WORK_DIR=/some/dir uv run wtb ...` uses another `work/` (and `state.db`) without
 touching the real one. `output/` is not redirected, so use it for offline stages (ingest, resolve).
 
-## 5. Adding photos later
+## 6. Adding photos later
 
 Put the new photos in the same folder and run the stages again in order (`run`, review import, `offers`,
 proof, `upload`, `export`). Only the new photos and books are searched; existing prices and Drive links
 stay. A recapture is uploaded under a new name (`<name>-<sha8>.jpg`): a file a workbook already links to
 is never overwritten.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|

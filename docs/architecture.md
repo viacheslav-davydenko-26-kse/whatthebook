@@ -22,6 +22,22 @@ photos/ ─▶ 0 ingest ─▶ 1 lens ─▶ 2 candidates ─▶ 3 resolve ─�
 
 Data models are in [data-model.md](data-model.md).
 
+## Batches and gates (M7)
+
+The stages above are wrapped by a batch flow (`cli_batch.py`, `stages/batch.py`). A batch is one folder,
+`inbox/<batch>/`. Its record in `work/state.db` (stage `batch`) holds the folder, the photo IDs `P###` (by
+time taken, then name) and the book IDs `B###` (catalogue order). They are assigned at gate 2.1 and never
+renumbered. Its book list is cached under `books`/`batch:<name>`. `wtb capture` also makes it the current
+`_all` list, which `offers-report`, `index`, `proof` and `export` read.
+
+| Gate | Recorded by | Fingerprint (stale when it changes) | Needed by |
+|---|---|---|---|
+| identify (2.1) | `wtb confirm identify`: every book of the gate sheet has an action, none pending | every book's id, status, author, title, volumes, language, publisher, year, quantity, ISBN, photos | `capture`, `confirm capture` |
+| capture (2.2) | `wtb confirm capture`: every price has an accepted verdict that matches the offer | every priced book's attempts in use (price, offer URL, screenshot sha256) and their verdicts | `report` (M8) |
+
+Screenshot names are unique across batches: slugs come from every known book (all batches), and
+`offers-report` never moves another batch's priced screenshot to `unused/`.
+
 ## Resumability
 
 - **Cache:** every stage writes its result to SQLite (`work/state.db`), keyed by `(item_id, stage, stage_version)`. Large artefacts (raw HTML, screenshots, normalised photos) are files under `work/`, and the database stores their paths.
@@ -49,7 +65,8 @@ src/whatthebook/
   config.py        loads config.toml + .env
   store.py         SQLite cache: get/put by (item, stage, version), status queries
   browser.py       SeleniumBase session, per-domain pacing, captcha pause
-  cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval identify`, `wtb review import`, `wtb index`
+  cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval-identify`, `wtb review import`, `wtb index`
+  cli_batch.py     the batch flow: `wtb batch`, `identify`, `confirm`, `capture`, `status`
   stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export
   sites/           abebooks, amazon, ebay, worldofbooks, thriftbooks
                    (search URL, result parser, cleaner, element locators, block signatures)
@@ -68,12 +85,14 @@ work/                         cache (git-ignored); the source of truth for every
   raw/lens/<photo_id>_en_all.*  Google Lens page per photo (html, png, txt)
   raw/biblio/                   Open Library / Google Books responses
   raw/offers/<book_id>/         <site>_search.html, <site>_item.html (<site>_error.html on failure)
-  review.xlsx                   human review queue
+  review.xlsx                   human review queue (legacy `wtb run`)
+  batches/<batch>/review.xlsx   gate sheet 2.1: every book of the batch (`wtb identify`)
+inbox/<batch>/                one folder of photos per batch (git-ignored)
 output/                       generated reports (git-ignored), rebuilt from work/state.db
   index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots
   catalogue.xlsx                the deliverable (`wtb export`); price links open the Drive copies (`wtb upload`)
   identify/                     books.csv/json, exceptions.csv, summary.json, eval/, qa/
-  offers/                       attempts.csv, books.csv, exceptions.csv, summary.json,
+  offers/                       attempts.csv, books.csv, exceptions.csv, summary.json, proof-<batch>.xlsx (gate 2.2),
                                 screens/ (priced only), rejected/, unused/, qa/
   logs/                         <command>.log, appended per live run with a header line
   spikes/                       M1-M2 spike outputs

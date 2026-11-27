@@ -11,8 +11,11 @@ The riskiest assumptions are tested first, as spikes. Each milestone ends with `
 | M4 ✅ | **Offers + capture for all books** | Every filled price has a passing screenshot; blocked sites and items are listed, never silently missing |
 | M5 ✅ | **Drive upload + export** (ask before the first upload and before sharing) | Every price cell opens its Drive file; workbook passes golden checks; `ціна середня` empty, `валюта` matches the price cells |
 | M6 ✅ | **Hardening** | Resume-after-kill test passes; offline suite green; run guide in docs |
+| M7 ✅ | **Batches + confirmation gates**: `inbox/<batch>/`; `wtb identify` → `wtb confirm identify` (every book, gate 2.1) → `wtb capture` → `wtb confirm capture` (proof verdicts, gate 2.2); `wtb status` | The M3 photos adopted as batch `m3-75` run from cache only (0 Lens queries, no browser, 0 site attempts); the gate sheet has every book with the M3 decisions pre-filled; statuses after confirmation equal M3 (69 priced, 4 exceptions); proof 161 rows, 0 empty verdicts; a gate goes stale when its content changes; the M5 catalogue rebuilds identically |
+| M8 | **Self-contained report folder** `reports/<batch>_<date>/` (+ `.zip`): photos renamed `P###`, screenshots per book and site, `index.html` and `table.xlsx` with relative links only; `wtb report`, `wtb confirm report` | The zip extracted at another path passes the link check (0 problems) and opens in a browser with no failed request; 5 random workbook links open their screenshot; counts match the batch |
+| M9 | **Online publish**: `wtb publish` uploads the screenshots (sha-keyed, existing consent) and `table-online.xlsx` next to them on Drive (asks each time) | Every online link opens its own Drive file (all checked against the cache, 5 opened with no session); the uploaded workbook's sha256 read back equal; local and online workbooks differ only in link targets |
 
-The pass bars for M1 and M2 were approved by the owner on 2026-11-26.
+The pass bars for M1 and M2 were approved by the owner on 2026-11-26. M7–M9 follow the owner's user stories (2026-11-27): inbox, two confirmation gates, a self-contained report folder, online publish; the owner's answers are in decisions.md.
 
 ## Future (not in MVP)
 - Librarian web app: photograph a book and get prices in real time. Would reuse `stages/` and `models.py`.

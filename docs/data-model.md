@@ -71,6 +71,14 @@ DriveFile                          (one per uploaded screenshot; cached per (sha
   web_view_link   (property) https://drive.google.com/file/d/<file_id>/view
 ```
 
+Batch                              (stage "batch", item = batch name; M7)
+  name, folder (inbox/<name>), created_at
+  photos{photo_id: {id: "P001", name}}   assigned at gate 2.1, by time taken then file name; never renumbered
+  books{book_id: "B001"}                 catalogue order; new books appended
+
+Gate                               (stage "gate", item "<batch>:identify|capture|report")
+  gate, confirmed_at, counts{}, fingerprint   sha256 of what was confirmed; a different current value = stale
+
 ## Workbook layout (export)
 
 Follows the reference workbook's column order and Ukrainian headers. Prices are stored as numbers, not text.
