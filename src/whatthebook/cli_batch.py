@@ -4,6 +4,9 @@
     wtb confirm identify BATCH    reads the sheet; every book needs an action; asks; records gate 2.1
     wtb capture BATCH             needs gate 2.1; prices + screenshots (stages 5-6), then the proof sheet
     wtb confirm capture BATCH     reads the proof verdicts; every price needs one; asks; records gate 2.2
+    wtb report BATCH              needs gate 2.2; the self-contained folder reports/BATCH_DATE/ + .zip, checked
+    wtb confirm report BATCH      re-checks the newest report folder; asks; records gate 'report'
+    wtb report-check DIR          the link and sha256 check of a report folder at any path (e.g. an unzipped copy)
     wtb status BATCH              which gates are done, stale or pending, and the next command
     wtb batch adopt NAME --from DIR   copy an existing photo folder into inbox/NAME/ (the cache is reused)
 
@@ -11,6 +14,7 @@ Every command can be killed and run again. A gate is recorded only after the own
 
 from __future__ import annotations
 
+import json
 import shutil
 from collections import Counter
 from pathlib import Path
@@ -309,6 +313,107 @@ def confirm_capture(batch: str, path: Path | None = typer.Option(None, help="the
     typer.echo(f"next: uv run wtb report {batch}")
 
 
+# --- report (M8) -----------------------------------------------------------------------------------
+
+def _report_inputs(cfg, store, batch: str):
+    books = _books(store, batch)
+    sites, want = _sites(cfg, ""), _want(cfg)
+    try:
+        bt.require(store, batch, "identify", bt.identify_fingerprint(books), f"wtb confirm identify {batch}")
+        bt.require(store, batch, "capture", bt.capture_fingerprint(store, books, sites, want),
+                   f"wtb confirm capture {batch}")
+    except bt.GateError as e:
+        _fail(e)
+    return books, sites, want
+
+
+def _print_check(problems: list[str], seen: dict) -> None:
+    typer.echo(f"check: {seen['files']} files (sha256), {seen['html_links']} index.html links, "
+               f"{seen['xlsx_links']} table.xlsx links, {seen['price_cells']} price cells: {len(problems)} problems")
+    for p in problems[:40]:
+        typer.echo(f"  {p}")
+
+
+@app.command("report")
+def report(batch: str, day: str = typer.Option("", help="YYYY-MM-DD in the folder name (default: today)")):
+    """The self-contained report folder reports/BATCH_DATE/ (index.html, table.xlsx, photos/P###,
+    screenshots/B###/) and its .zip, from the cache only (needs gate 2.2). Then checks the folder."""
+    from importlib.metadata import version
+    from .stages import report as rp
+    cfg, store = _ctx()
+    books, sites, want = _report_inputs(cfg, store, batch)
+    try:
+        folder = rp.build(store, cfg.reports_dir, batch, books, sites, want, version("whatthebook"), day or None)
+    except ValueError as e:
+        _fail(e)
+    man = json.loads((folder / "manifest.json").read_text())
+    c = man["counts"]
+    typer.echo(f"{folder}: {c['books']} books ({', '.join(f'{k} {v}' for k, v in c['sheets'].items())}), "
+               f"{c['photos']} photos, {c['screenshots']} screenshots")
+    zpath = folder.with_name(folder.name + ".zip")
+    typer.echo(f"zip: {zpath} ({zpath.stat().st_size / 1e6:.1f} MB)")
+    problems, seen = rp.check_report(folder, store, sites, want)
+    problems += rp.check_zip(zpath)
+    _print_check(problems, seen)
+    if problems:
+        raise typer.Exit(1)
+    typer.echo(f"open {folder / 'index.html'}, then: uv run wtb confirm report {batch}")
+
+
+@app.command("report-check")
+def report_check(folder: Path,
+                 against: Path | None = typer.Option(None, help="a Drive-mode catalogue to compare table.xlsx "
+                                                                 "with (link targets and column K ignored)"),
+                 cache: bool = typer.Option(True, help="also compare screenshots and counts with work/state.db")):
+    """Check a report folder at any path (an unzipped copy too): every link relative, inside, existing;
+    every file's sha256; with the cache, every screenshot equals its attempt's."""
+    from .stages import report as rp
+    cfg, store = _ctx()
+    problems, seen = rp.check_report(folder, store if cache else None, _sites(cfg, ""), _want(cfg))
+    _print_check(problems, seen)
+    if against is not None:
+        diff = rp.diff_workbooks(folder / "table.xlsx", against)
+        typer.echo(f"table.xlsx vs {against}: {len(diff)} differences outside meta, link targets and column K")
+        for d in diff[:40]:
+            typer.echo(f"  {d}")
+        problems += diff
+    if problems:
+        raise typer.Exit(1)
+
+
+@confirm_app.command("report")
+def confirm_report(batch: str):
+    """Gate 'report': the newest report folder of the batch must be built from the current confirmed content
+    and pass the check; shows the counts, asks, records."""
+    from .stages import report as rp
+    cfg, store = _ctx()
+    books, sites, want = _report_inputs(cfg, store, batch)
+    folder = rp.latest_report(cfg.reports_dir, batch)
+    if folder is None:
+        _fail(ValueError(f"no report folder for {batch!r} in {cfg.reports_dir}: run `wtb report {batch}`"))
+    man = json.loads((folder / "manifest.json").read_text())
+    fp = rp.source_fingerprint(store, batch, books, sites, want)
+    if man["source_fingerprint"] != fp:
+        _fail(ValueError(f"{folder.name} was built before the last change: run `wtb report {batch}` again"))
+    problems, seen = rp.check_report(folder, store, sites, want)
+    zpath = folder.with_name(folder.name + ".zip")
+    problems += rp.check_zip(zpath) if zpath.is_file() else [f"{zpath.name} missing"]
+    _print_check(problems, seen)
+    if problems:
+        raise typer.Exit(1)
+    c = man["counts"]
+    typer.echo(f"{folder.name}: {c['books']} books, {c['photos']} photos, {c['screenshots']} prices")
+    if bt.gate_state(store, batch, "report", fp) == "done":
+        typer.echo(f"gate report already confirmed at {bt.gate(store, batch, 'report')['confirmed_at'][:16]}")
+    elif not _ask(f"Confirm {folder.name} as the batch's report?"):
+        typer.echo("not confirmed: nothing recorded")
+        raise typer.Exit(1)
+    else:
+        bt.record_gate(store, batch, "report", fp, {**c, "folder": folder.name,
+                                                    "zip_sha256": rp.sha256(zpath)})
+    typer.echo(f"report: {folder} and {zpath.name}")
+
+
 # --- status -----------------------------------------------------------------------------------------
 
 @app.command("status")
@@ -324,6 +429,8 @@ def status(batch: str):
     sites, want = _sites(cfg, ""), _want(cfg)
     states = {"identify": bt.gate_state(store, batch, "identify", bt.identify_fingerprint(books)),
               "capture": bt.gate_state(store, batch, "capture", bt.capture_fingerprint(store, books, sites, want))}
+    from .stages.report import source_fingerprint
+    states["report"] = bt.gate_state(store, batch, "report", source_fingerprint(store, batch, books, sites, want))
     typer.echo(f"batch {batch}: {reg['folder']}, {len(books)} books, {len(reg.get('photos', {}))} photos with IDs")
     for g, st in states.items():
         at = (bt.gate(store, batch, g) or {}).get("confirmed_at", "")[:16]
@@ -331,5 +438,6 @@ def status(batch: str):
     nxt = (f"wtb identify {batch}" if not books else
            f"wtb confirm identify {batch}" if states["identify"] != "done" else
            f"wtb capture {batch}, then wtb confirm capture {batch}" if states["capture"] != "done" else
-           f"wtb report {batch}")
+           f"wtb report {batch}, then wtb confirm report {batch}" if states["report"] != "done" else
+           "nothing: the report is confirmed (M9: wtb publish)")
     typer.echo(f"next: {nxt}")

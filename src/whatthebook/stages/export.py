@@ -106,7 +106,17 @@ def all_books(store) -> list[Book]:
     return [Book.model_validate(d) for d in data]
 
 
-def collect(store, books: list[Book], sites: list[str], want: int) -> list[Row]:
+def drive_link(store, a: SiteAttempt) -> tuple[str, bool]:
+    """The Drive-mode price link: the Drive file of the screenshot's bytes, or the local file until uploaded."""
+    p = Path(a.screenshot)
+    d = drive_file(store, p)
+    return (d.web_view_link, True) if d else (p.resolve().as_uri(), False)
+
+
+def collect(store, books: list[Book], sites: list[str], want: int, link_for=None) -> list[Row]:
+    """`link_for(attempt) -> (link, on_drive)` picks each price cell's link; default: `drive_link`.
+    The report folder (stages/report.py) passes relative paths instead."""
+    link_for = link_for or (lambda a: drive_link(store, a))
     rows = []
     for b in books:
         if b.status == "exception":
@@ -124,10 +134,8 @@ def collect(store, books: list[Book], sites: list[str], want: int) -> list[Row]:
             if a is not None and role == "exception":
                 row.notes.append(f"ціну {SITE_NAMES.get(a.site, a.site)} відхилено: {_exception_reason(a)}")
         for col, a in enumerate([a for _, a, role in trail if role == "used"], 1):
-            p = Path(a.screenshot)
-            d = drive_file(store, p)
-            link = d.web_view_link if d else p.resolve().as_uri()
-            row.prices.append(Price(col, a, cell_value(a), link, d is not None))
+            link, on_drive = link_for(a)
+            row.prices.append(Price(col, a, cell_value(a), link, on_drive))
         if not row.prices:
             if oc["pending"]:
                 row.sheet = "перевірка"
@@ -153,7 +161,11 @@ def _book_exception_note(b: Book) -> str:
     return "виняток: не оцінювалось, перевірити вручну"
 
 
-def write(rows: list[Row], out: Path, meta: dict) -> None:
+PHOTO_HEAD, PHOTO_WIDTH = "фото", 16.0
+
+
+def write(rows: list[Row], out: Path, meta: dict, photo_codes: dict[str, str] | None = None) -> None:
+    """`photo_codes` (book id -> "P001, P002"), when given, adds column K `фото` (the report folder)."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     wb = Workbook()
@@ -161,17 +173,18 @@ def write(rows: list[Row], out: Path, meta: dict) -> None:
     sheets = {name: wb.create_sheet(name) for name in SHEETS}
     for name in SHEETS[:4]:
         ws = sheets[name]
-        ws.append(HEAD)
+        ws.append(HEAD + ([PHOTO_HEAD] if photo_codes is not None else []))
         for c in ws[1]:
             c.font = Font(bold=True)
-        for k, w in enumerate(WIDTHS, 1):
+        for k, w in enumerate(WIDTHS + ([PHOTO_WIDTH] if photo_codes is not None else []), 1):
             ws.column_dimensions[ws.cell(1, k).column_letter].width = w
         ws.freeze_panes = "A2"
     for r in rows:
         ws = sheets[r.sheet]
         b = r.book
         ws.append(["; ".join(r.notes), title_cell(b), b.year or None, b.quantity or 1, None, None, None, None,
-                   currencies(p.a for p in r.prices) if r.prices else None, b.id])
+                   currencies(p.a for p in r.prices) if r.prices else None, b.id]
+                  + ([photo_codes.get(b.id) or None] if photo_codes is not None else []))
         i = ws.max_row
         for p in r.prices:
             c = ws.cell(i, 4 + p.col, p.value)
@@ -191,7 +204,8 @@ def write(rows: list[Row], out: Path, meta: dict) -> None:
         wb.save(tmp)
 
 
-def meta_rows(rows: list[Row], folder: str, version: str) -> dict:
+def meta_rows(rows: list[Row], folder: str, version: str, local_note: str = "") -> dict:
+    """`local_note` replaces the `посилання` row (the report folder's relative links)."""
     prices = [p for r in rows for p in r.prices]
     local = [p for p in prices if not p.on_drive]
     count = {s: sum(r.sheet == s for r in rows) for s in SHEETS[:4]}
@@ -205,7 +219,7 @@ def meta_rows(rows: list[Row], folder: str, version: str) -> dict:
         "винятки": f"книг, що не оцінювались (комплекти, журнали, окремі томи): {count['винятки']}",
         "цін": f"{len(prices)} (USD {sum(p.a.currency == 'USD' for p in prices)}, "
                f"GBP {sum(p.a.currency == 'GBP' for p in prices)}, EUR {sum(p.a.currency == 'EUR' for p in prices)})",
-        "посилання": (f"кожна ціна відкриває скриншот на Google Drive (папка «{folder}»), де ця ціна обведена"
+        "посилання": local_note or (f"кожна ціна відкриває скриншот на Google Drive (папка «{folder}»), де ця ціна обведена"
                       if not local else
                       f"УВАГА: {len(local)} з {len(prices)} цін ще ведуть на локальні файли (file://), не на Google "
                       f"Drive: скриншоти ще не завантажено (`wtb upload`)"),
@@ -240,7 +254,7 @@ def check_workbook(path: Path, store, rows: list[Row], require_drive: bool = Tru
         if name not in wb.sheetnames:
             continue
         ws = wb[name]
-        if [c.value for c in ws[1]] != HEAD:
+        if [c.value for c in ws[1]][:len(HEAD)] != HEAD:
             problems.append(f"{name}: headers {[c.value for c in ws[1]]}")
         for row in ws.iter_rows(min_row=2):
             bid = row[9].value
