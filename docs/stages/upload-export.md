@@ -48,3 +48,23 @@
   batch, and the counts match (photos = batch photos, screenshots = prices in use).
 - Gate `report` (`wtb confirm report`): the newest folder of the batch must be built from the current content
   (a fingerprint of both gates and the IDs, stored in the manifest) and pass the check; the owner answers y/N.
+
+## Online publish (M9, `stages/publish.py`)
+- `wtb publish BATCH` needs gate `report` (current) and the newest report folder passing `check_report`.
+- Screenshots: the report's screenshots go through stage 7 (`upload.upload`): keyed by sha256, so bytes already on
+  Drive are not uploaded again; the cached M5 consents (`drive-upload`, `drive-share`) apply. Every screenshot
+  must end up recorded and shared, or nothing is published.
+- `table-online.xlsx` is a copy of the report's `table.xlsx` (openpyxl load → save) in which each price link is
+  replaced by the `DriveFile` link of that screenshot's sha256, and the `meta` row `посилання` by the Drive
+  sentence of `wtb export` (`export.DRIVE_NOTE`). It is listed in `manifest.json` under `online` (file, sha256),
+  so `check_report` accepts it, and the zip is rebuilt with it.
+- Checks before the upload (`check_online`, `check_listing`, `diff_tables`): every price cell links to the shared
+  Drive file of its manifest screenshot's sha256; every hyperlink is a Drive link; the Drive listing has each
+  file ID with that sha256; the two workbooks are equal in every cell's value, number format, font and link
+  presence, column widths and frozen panes, except link targets and the `посилання` row.
+- The workbook goes into the screenshots folder as `<report name>_table-online.xlsx`. The CLI asks every time it
+  would upload; the exact bytes already on Drive under that name are adopted with no question; a different file
+  with that name is never overwritten (`-<sha8>` suffix). After the upload the listing's sha256 must equal the
+  local one. The workbook's sharing is not changed (it opens for whoever can open the folder).
+- Then N (default 5) random screenshot links are opened with no Google session and their "anyone" permission is
+  read back; a failure stops before the publish is recorded.

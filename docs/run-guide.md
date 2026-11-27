@@ -38,6 +38,7 @@ which gates are done at any point.
 | 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (✓, or ✗ and a reason), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
 | 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `reports/BATCH_YYYY-MM-DD/` and `reports/BATCH_YYYY-MM-DD.zip`, then checks every link and file (must say 0 problems) |
 | 6 confirm report | open `reports/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
+| 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | screenshots not on Drive yet are uploaded and shared (the M5 consent applies); it writes `table-online.xlsx` into the report folder (Drive links), checks it, rebuilds the zip, then **asks** before uploading the workbook next to the screenshots (every time). It reads the sha256 back and opens 5 links with no Google session |
 
 A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
 gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
@@ -54,6 +55,13 @@ path. To check a copy somewhere else (e.g. after unzipping): `uv run wtb report-
 `--against output/catalogue.xlsx` to compare `table.xlsx` with the Drive-mode catalogue. Rebuilding on the same
 day replaces that day's folder and zip once the new one is complete.
 
+**Online copy (step 7).** `table-online.xlsx` is `table.xlsx` with each price link opening the Drive file of that
+screenshot (the same links as `output/catalogue.xlsx`) and the `meta` row `посилання` saying so; nothing else
+differs. On Drive it is `<report name>_table-online.xlsx` in the screenshots folder; its sharing is not changed,
+so it opens for whoever can open that folder. A rebuilt report needs `wtb publish` again (`wtb status` shows
+`publish stale`); a workbook with other bytes is uploaded as `…-<sha8>.xlsx`, never over the old one. Answering
+`n` uploads nothing and records nothing; the local file stays.
+
 The steps below are the single stages the batch flow is built on. They still work on their own.
 
 ## 3. The run, stage by stage
@@ -69,7 +77,7 @@ Replace `PHOTOS` with your photo folder (the M3 set is `.local/assets/books_phot
 | 7 | `uv run wtb upload` | yes (Drive via rclone) | uploads exactly the priced screenshots into the dated subfolder of the shared folder and shares each file by link. **Asks** before the first upload and before sharing (the answer is remembered) | last lines `problems 0`, and the 5 random links "open without sign-in" |
 | 8 | `uv run wtb export` | no | writes `output/catalogue.xlsx` (sheets Каталог, нема пропозицій, перевірка, винятки, meta), then reopens it and checks every price cell and link | `check: 0 problems` (the command exits 1 otherwise) |
 
-To hand the workbook over, put a copy next to the screenshot folder, with the same date: `rclone copyto output/catalogue.xlsx wtb:wtb_report-<date>.xlsx` (check that the name is free first: `rclone lsjson wtb: --max-depth 1`).
+To hand the workbook over, use `wtb publish BATCH` (step 7 above). By hand (the M5 way): `rclone copyto output/catalogue.xlsx wtb:wtb_report-<date>.xlsx` (check that the name is free first: `rclone lsjson wtb: --max-depth 1`).
 
 Open `output/index.html` at any point after stage 5: one card per book, photo → identification → each
 site's attempt → price, screenshot, raw pages. `output/README.md` maps every folder.

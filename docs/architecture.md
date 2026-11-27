@@ -36,6 +36,10 @@ renumbered. Its book list is cached under `books`/`batch:<name>`. `wtb capture` 
 | capture (2.2) | `wtb confirm capture`: every price has an accepted verdict that matches the offer | every priced book's attempts in use (price, offer URL, screenshot sha256) and their verdicts | `report`, `confirm report` |
 | report | `wtb confirm report`: the newest report folder was built from the current content and passes `check_report` | both gates' fingerprints and the P###/B### IDs (stored in the report's `manifest.json`) | `publish` (M9) |
 
+`wtb publish` is not a gate: it records stage `publish`/`<batch>` (report folder, `table-online.xlsx` sha256,
+its Drive name and ID) after the upload and the link checks. `wtb status` shows it `stale` when the newest report
+folder or its `table-online.xlsx` is no longer the one published.
+
 Screenshot names are unique across batches: slugs come from every known book (all batches), and
 `offers-report` never moves another batch's priced screenshot to `unused/`.
 

@@ -59,6 +59,7 @@
 | Report folder | `reports/<batch>_<YYYY-MM-DD>/` plus a `.zip`; self-contained, relative links only |
 | Workbooks | `table.xlsx` (local links) and `table-online.xlsx` (Drive links) in the report folder replace `output/catalogue.xlsx`; the M5 catalogue stays as a record |
 | Drive scope | Only the screenshots and `table-online.xlsx` go to Drive; photos and `index.html` stay in the local folder and the zip. The workbook upload asks every time |
+| Online workbook (M9, as built) | Drive name `<report name>_table-online.xlsx` in the screenshots folder (one folder serves every batch, so the name says which report). Its sharing is left as the folder gives it; only screenshots are shared by link. `table-online.xlsx` is also kept in the report folder, listed in `manifest.json`, and the zip is rebuilt to include it. First upload approved by the owner 2026-11-27 |
 
 ## Alternatives considered
 
