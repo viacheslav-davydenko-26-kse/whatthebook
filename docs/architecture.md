@@ -33,7 +33,8 @@ renumbered. Its book list is cached under `books`/`batch:<name>`. `wtb capture` 
 | Gate | Recorded by | Fingerprint (stale when it changes) | Needed by |
 |---|---|---|---|
 | identify (2.1) | `wtb confirm identify`: every book of the gate sheet has an action, none pending | every book's id, status, author, title, volumes, language, publisher, year, quantity, ISBN, photos | `capture`, `confirm capture` |
-| capture (2.2) | `wtb confirm capture`: every price has an accepted verdict that matches the offer | every priced book's attempts in use (price, offer URL, screenshot sha256) and their verdicts | `report` (M8) |
+| capture (2.2) | `wtb confirm capture`: every price has an accepted verdict that matches the offer | every priced book's attempts in use (price, offer URL, screenshot sha256) and their verdicts | `report`, `confirm report` |
+| report | `wtb confirm report`: the newest report folder was built from the current content and passes `check_report` | both gates' fingerprints and the P###/B### IDs (stored in the report's `manifest.json`) | `publish` (M9) |
 
 Screenshot names are unique across batches: slugs come from every known book (all batches), and
 `offers-report` never moves another batch's priced screenshot to `unused/`.
@@ -66,8 +67,8 @@ src/whatthebook/
   store.py         SQLite cache: get/put by (item, stage, version), status queries
   browser.py       SeleniumBase session, per-domain pacing, captcha pause
   cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval-identify`, `wtb review import`, `wtb index`
-  cli_batch.py     the batch flow: `wtb batch`, `identify`, `confirm`, `capture`, `status`
-  stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export
+  cli_batch.py     the batch flow: `wtb batch`, `identify`, `confirm`, `capture`, `report`, `status`
+  stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export, batch, report
   sites/           abebooks, amazon, ebay, worldofbooks, thriftbooks
                    (search URL, result parser, cleaner, element locators, block signatures)
   biblio/          openlibrary, googlebooks clients (httpx, cached)
@@ -88,6 +89,10 @@ work/                         cache (git-ignored); the source of truth for every
   review.xlsx                   human review queue (legacy `wtb run`)
   batches/<batch>/review.xlsx   gate sheet 2.1: every book of the batch (`wtb identify`)
 inbox/<batch>/                one folder of photos per batch (git-ignored)
+reports/                      the deliverable (git-ignored), `wtb report` (M8)
+  <batch>_<YYYY-MM-DD>/         self-contained, relative links only: index.html, table.xlsx, README.txt,
+                                manifest.json, photos/P###.jpg (+ small/), screenshots/B###/<Title>-<Site>-<n>.jpg
+  <batch>_<YYYY-MM-DD>.zip      the same folder zipped
 output/                       generated reports (git-ignored), rebuilt from work/state.db
   index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots
   catalogue.xlsx                the deliverable (`wtb export`); price links open the Drive copies (`wtb upload`)

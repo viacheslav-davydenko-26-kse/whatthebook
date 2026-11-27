@@ -9,6 +9,7 @@ uv run pytest                    # offline tests (default)
 uv run pytest -m live            # live tests: hit real sites, opt-in only
 uv run wtb identify|capture <batch>          # batch flow on inbox/<batch>/ (M7); gates: wtb confirm identify|capture <batch>
 uv run wtb status <batch>        # gates done/stale/pending + next command; wtb batch adopt NAME --from DIR
+uv run wtb report <batch>        # M8: reports/<batch>_<date>/ + .zip (relative links); wtb confirm report; wtb report-check DIR
 uv run wtb run <photos_dir>      # stages 0-4 (ingest, Lens, resolve, review queue); resumable
 uv run wtb ingest|lens|resolve <photos_dir>  # one identification stage (lens --redo; resolve --offline)
 uv run wtb review export|import  # human review queue (work/review.xlsx)
@@ -43,7 +44,7 @@ End-to-end order, checks and resume rules: docs/run-guide.md.
 - `docs/run-guide.md`: how to run the whole pipeline, stop and resume it, troubleshoot.
 - `docs/milestones-1-2-conclusion.md`: what was done and learned in M1–M2, open issues; read before M3+.
 - `docs/spikes/`: full M1/M2 spike reports with numbers and audit findings.
-- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md` … `m6-hardening.md`, `m7-batches-gates.md`).
+- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md` … `m6-hardening.md`, `m7-batches-gates.md`, `m8-report.md`).
 - `docs/overview.md`: goal, scope, key rules from the owner's notes.
 - `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
 - `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.

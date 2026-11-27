@@ -29,3 +29,22 @@
 - If links still point at local files (upload not done yet), they are `file://` links and the `meta` sheet says so; `wtb export` then fails its check unless `--local-ok`.
 - `wtb export` writes `output/catalogue.xlsx` and re-opens it (`check_workbook`): every price cell is a number equal to the parsed `visible_price` (which must equal the recorded price, or the export stops), has its currency's number format, and links to the Drive file with that screenshot's sha256, which must be shared; H is empty; I matches E–G; all sheets and headers are present.
 - Golden-file tests compare values, formats and hyperlinks. See [../testing.md](../testing.md).
+
+## Report folder (M8, `stages/report.py`)
+- `wtb report BATCH` (needs gate 2.2) builds `reports/<batch>_<YYYY-MM-DD>/` from the cache only, then zips it to
+  `reports/<batch>_<YYYY-MM-DD>.zip` (one top folder; JPEGs and the workbook stored, text deflated). It is built
+  in `.<name>.part/` and renamed into place, so a kill never leaves a half-written report.
+- `table.xlsx` is the same `collect`/`write` as `wtb export`; only each price cell's link differs
+  (`screenshots/B###/<file>`, relative to the workbook) plus column K `фото` (the book's photo IDs). The `meta`
+  sheet's `посилання` row explains the relative links. Rows are in B### order.
+- `index.html` reuses the `output/index.html` style but shows only what the reader needs: photos (thumbnails in
+  `photos/small/`, linking to the full photo), identification, each site's price next to its screenshot. Shop
+  listing addresses are text, not links, so every `href`/`src` is relative and nothing loads from the internet.
+- `manifest.json`: every file with its sha256; per screenshot the book, site, price column, price and URL.
+- `check_report` (run by `wtb report`, `wtb confirm report`, `wtb report-check DIR`): every `href`/`src` of
+  `index.html` and every hyperlink of `table.xlsx` is relative, stays inside the folder and exists; every price
+  cell links to its manifest screenshot and equals its visible price; every manifest file's sha256 matches; no
+  unlisted files. With the cache: every screenshot's sha256 equals the attempt's file, the photo IDs match the
+  batch, and the counts match (photos = batch photos, screenshots = prices in use).
+- Gate `report` (`wtb confirm report`): the newest folder of the batch must be built from the current content
+  (a fingerprint of both gates and the IDs, stored in the manifest) and pass the check; the owner answers y/N.

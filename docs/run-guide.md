@@ -24,7 +24,7 @@ The browser is **visible** on purpose. The first live run creates `.browser-prof
 eBay delivery location); the parallel offers run copies it once per site to `.browser-profile-<site>/`.
 If a site shows a cookie banner or a location prompt the first time, answer it by hand in that window.
 
-## 2. The batch flow (M7)
+## 2. The batch flow (M7, M8)
 
 Put one folder of photos in `inbox/<batch>/` (the folder name is the batch name: letters, digits, `.`,
 `_`, `-`). Then run these commands in order. Each one tells you the next. `uv run wtb status <batch>` shows
@@ -36,6 +36,8 @@ which gates are done at any point.
 | 2 gate 2.1 | open the gate sheet, give every row an `action` (rows the program is sure about say `accept` already; check them; the rows on top are the ones it is unsure about), save, then `uv run wtb confirm identify BATCH` | no | read the split it prints (priced / exceptions / rejected), answer `y` |
 | 3 capture | `uv run wtb capture BATCH` | yes (5 shops in parallel) | wait; it ends by writing the proof sheet `output/offers/proof-BATCH.xlsx`. If sites were blocked, run it again |
 | 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (✓, or ✗ and a reason), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
+| 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `reports/BATCH_YYYY-MM-DD/` and `reports/BATCH_YYYY-MM-DD.zip`, then checks every link and file (must say 0 problems) |
+| 6 confirm report | open `reports/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
 
 A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
 gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
@@ -43,6 +45,14 @@ gate shows `stale` and the next step refuses until you confirm again. Nothing is
 Existing photo folders: `uv run wtb batch adopt NAME --from DIR` copies them into `inbox/NAME/`. The M3
 photos are batch `m3-75`: `uv run wtb batch adopt m3-75 --from .local/assets/books_photos`. Everything is
 reused from the cache (Lens, lookups, decisions, prices, verdicts), so steps 1–4 take seconds.
+
+**The report folder** is the deliverable. It is self-contained: `index.html` (start here), `table.xlsx` (the
+catalogue; each price opens its screenshot in `screenshots/`), `photos/P###.jpg` (the batch's photos, renamed by
+their ID), `screenshots/B###/` (one folder per book), `manifest.json` (sha256 of every file) and `README.txt`.
+All links are relative, and nothing loads from the internet, so the folder or the unzipped zip works at any
+path. To check a copy somewhere else (e.g. after unzipping): `uv run wtb report-check DIR`; add
+`--against output/catalogue.xlsx` to compare `table.xlsx` with the Drive-mode catalogue. Rebuilding on the same
+day replaces that day's folder and zip once the new one is complete.
 
 The steps below are the single stages the batch flow is built on. They still work on their own.
 
