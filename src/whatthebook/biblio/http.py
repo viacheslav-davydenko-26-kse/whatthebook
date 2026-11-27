@@ -9,6 +9,8 @@ from pathlib import Path
 
 import httpx
 
+from ..fsutil import write_text
+
 
 class CachedJSON:
     def __init__(self, cache_dir: Path, min_interval: float, user_agent: str, offline: bool = False):
@@ -40,7 +42,7 @@ class CachedJSON:
                 r = self.client.get(url)
                 self.last = time.monotonic()
                 if r.status_code == 404:
-                    p.write_text(json.dumps({"url": url, "body": None}))
+                    write_text(p, json.dumps({"url": url, "body": None}))
                     return None
                 if r.status_code == 429 and "per day" in r.text.lower():
                     self.disabled = True
@@ -51,7 +53,7 @@ class CachedJSON:
                     continue
                 r.raise_for_status()
                 body = r.json()
-                p.write_text(json.dumps({"url": url, "body": body}, ensure_ascii=False))
+                write_text(p, json.dumps({"url": url, "body": body}, ensure_ascii=False))
                 return body
             except (httpx.HTTPError, ValueError) as e:
                 self.errors.append(repr(e)[:200])

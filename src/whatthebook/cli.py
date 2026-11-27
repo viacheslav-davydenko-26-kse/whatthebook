@@ -8,6 +8,7 @@ import typer
 import yaml
 
 from . import config as config_mod
+from .fsutil import atomic_path, write_text
 from .store import Store
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -190,16 +191,16 @@ def _write_books_report(pairs, out: Path) -> dict:
     from collections import Counter
     out.mkdir(parents=True, exist_ok=True)
     books = [b for b, _ in pairs]
-    with (out / "books.csv").open("w", newline="") as f:
+    with atomic_path(out / "books.csv") as tmp, tmp.open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["book_id", "status", "confidence", "author", "title", "volumes", "language",
                     "publisher", "year", "year_certain", "isbn", "photos", "reasons"])
         for b in books:
             w.writerow([b.id, b.status, b.confidence, b.author, b.title, b.volumes, b.language, b.publisher,
                         b.year or "", b.year_certain, b.isbn, " ".join(b.photo_names), " | ".join(b.reasons)])
-    (out / "books.json").write_text(json.dumps([b.model_dump(mode="json") for b in books], indent=1,
+    write_text(out / "books.json", json.dumps([b.model_dump(mode="json") for b in books], indent=1,
                                                ensure_ascii=False))
-    with (out / "exceptions.csv").open("w", newline="") as f:  # kept out of pricing (owner, 2026-11-26)
+    with atomic_path(out / "exceptions.csv") as tmp, tmp.open("w", newline="") as f:  # kept out of pricing (owner, 2026-11-26)
         w = csv.writer(f)
         w.writerow(["book_id", "author", "title", "volumes", "language", "publisher", "year", "photos", "reasons"])
         for b in books:
@@ -210,7 +211,7 @@ def _write_books_report(pairs, out: Path) -> dict:
     summary = {"books": len(books), "photos_covered": len(photos),
                "status": dict(Counter(b.status for b in books)),
                "lens_failed": sorted({e.photo.name for _, g in pairs for e in g if e.lens.status != "ok"})}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    write_text(out / "summary.json", json.dumps(summary, indent=1, ensure_ascii=False))
     return summary
 
 
@@ -257,7 +258,8 @@ def review_import(path: Path | None = None, src: Path = Path(".local/assets/book
 
 @app.command()
 def run(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
-    """Full pipeline so far (M3): ingest -> lens -> candidates -> resolve -> review export. Resumable."""
+    """Stages 0-4: ingest -> lens -> candidates -> resolve -> review export. Resumable: rerun after a kill.
+    Then: review import, offers, proof, upload, export (docs/run-guide.md)."""
     import json
     from .stages.ingest import ingest as run_ingest
     from .stages.review import export_review
@@ -268,10 +270,11 @@ def run(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
         from .browser import open_browser
         from .stages.lens import run_lens
         query = cfg.section("identify").get("lens_query", "")
+        log = _run_logger("lens")
         with open_browser(cfg) as br:
             for i, p in enumerate(photos, 1):
                 r = run_lens(p, br, cfg, store, variant="en" if query else "", query_text=query)
-                typer.echo(f"[{i}/{len(photos)}] lens {p.name}: {r.status} {r.error}")
+                log(f"[{i}/{len(photos)}] lens {p.name}: {r.status} {r.seconds}s captchas={r.captchas} {r.error}")
     cfg, store, pairs, _ = _resolve_all_photos(src, offline)
     typer.echo(json.dumps(_write_books_report(pairs, out), indent=1, ensure_ascii=False))
     items = [(b, g) for b, g in pairs if b.status == "pending_review"]
@@ -405,11 +408,11 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
     live = {Path(r.get("screenshot", "")).name for r in rows if r.get("status") == "ok"}
     _move_unused(store, out, live)
     keys = list(dict.fromkeys(k for r in rows for k in r))
-    with (out / "attempts.csv").open("w", newline="") as f:
+    with atomic_path(out / "attempts.csv") as tmp, tmp.open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
         w.writerows(rows)
-    with (out / "books.csv").open("w", newline="") as f:
+    with atomic_path(out / "books.csv") as tmp, tmp.open("w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["book_id", "outcome", "book_status", "edition_confirmed", "author", "title", "year", "isbn",
                     "price1", "price2", "price3", "screenshots", "pending_sites", "cover", "notes"])
@@ -419,7 +422,7 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
             w.writerow([b.id, oc["outcome"], b.status, oc["confirmed"], b.author, b.title, f"{b.year or ''}{'' if b.year_certain else '?'}",
                         b.isbn, *prices, " ".join(Path(a.screenshot).name for a in ok),
                         " ".join(f"{a.site}:{a.status}" for a in oc["pending"]), cover_summary(ok), "; ".join(oc["notes"])])
-    with (out / "exceptions.csv").open("w", newline="") as f:  # prices rejected by the visual audit
+    with atomic_path(out / "exceptions.csv") as tmp, tmp.open("w", newline="") as f:  # prices rejected by the visual audit
         w = csv.writer(f)
         w.writerow(["book_id", "author", "title", "site", "price", "currency", "url", "screenshot", "reason"])
         for r in rows:
@@ -434,7 +437,7 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
                "captchas": sum(r.get("captchas", 0) or 0 for r in att),
                "blocked_or_error": [f"{r['book_id']} {r['site']} {r['status']}: {r.get('error', '')[:80]}"
                                     for r in att if r["status"] in ("blocked", "error")]}
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    write_text(out / "summary.json", json.dumps(summary, indent=1, ensure_ascii=False))
     from .stages.index import write_index
     write_index(cfg, store, site_list, want)
     return summary
@@ -676,8 +679,8 @@ def eval_identify(src: Path, groundtruth: Path = Path("tests/groundtruth.yaml"),
              "captchas": sum(r.captchas for r in lens_rows),
              "lens_seconds_mean": round(sum(r.seconds for r in lens_rows) / max(1, len(lens_rows)), 1)}
     res = evaluate(books, groundtruth, out, extra)
-    (out / "summary.json").write_text(json.dumps(res["summary"], indent=1, ensure_ascii=False))
-    (out / "books.json").write_text(json.dumps([b.model_dump(mode="json") for b in books], indent=1, ensure_ascii=False))
+    write_text(out / "summary.json", json.dumps(res["summary"], indent=1, ensure_ascii=False))
+    write_text(out / "books.json", json.dumps([b.model_dump(mode="json") for b in books], indent=1, ensure_ascii=False))
     typer.echo(json.dumps(res["summary"], indent=1, ensure_ascii=False))
 
 

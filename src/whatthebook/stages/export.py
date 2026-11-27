@@ -18,6 +18,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from ..fsutil import atomic_path
 from ..models import Book, SiteAttempt
 from .index import SITE_NAMES, book_attempts
 from .offers import PRICED_STATUSES, book_outcome, edition_confirmed
@@ -186,8 +187,8 @@ def write(rows: list[Row], out: Path, meta: dict) -> None:
     for row in wm.iter_rows():
         row[0].font = Font(bold=True)
         row[1].alignment = Alignment(wrap_text=True, vertical="top")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out)
+    with atomic_path(out) as tmp:  # a killed export never leaves a broken deliverable
+        wb.save(tmp)
 
 
 def meta_rows(rows: list[Row], folder: str, version: str) -> dict:

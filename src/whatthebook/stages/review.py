@@ -18,6 +18,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 from PIL import Image
 
+from ..fsutil import atomic_path
 from ..models import Book, ReviewDecision
 from ..store import Store
 from .resolve import PhotoEvidence, score_candidate
@@ -119,7 +120,8 @@ def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path) -> 
         ws.row_dimensions[r].height = THUMB_PX * 0.75 + 4
     ws.freeze_panes = "B2"
     path.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(path)
+    with atomic_path(path) as tmp:
+        wb.save(tmp)
     return len(items)
 
 

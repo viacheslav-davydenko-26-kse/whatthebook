@@ -10,6 +10,7 @@ import os
 from collections import Counter
 from pathlib import Path
 
+from ..fsutil import write_text
 from ..models import Book, LensResult, Photo, SiteAttempt
 from . import ingest as ingest_stage
 from . import lens as lens_stage
@@ -171,8 +172,8 @@ def write_index(cfg, store, sites: list[str], want: int = 3) -> Path:
             f'<div class="bar">{"".join(buttons)}<input id="q" placeholder="filter by title, author, ISBN, id"></div>'
             f'{"".join(cards)}</main><script>{JS}</script></body></html>')
     out.mkdir(parents=True, exist_ok=True)
-    (out / "index.html").write_text(page)
-    (out / "README.md").write_text(readme(counts, len(books)))
+    write_text(out / "index.html", page)
+    write_text(out / "README.md", readme(counts, len(books)))
     return out / "index.html"
 
 

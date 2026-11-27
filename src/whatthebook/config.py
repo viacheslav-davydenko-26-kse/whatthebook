@@ -28,7 +28,8 @@ class Config:
 
     @property
     def work_dir(self) -> Path:
-        return self.root / self.raw["paths"]["work_dir"]
+        """`[paths] work_dir`, or $WTB_WORK_DIR (a scratch cache for tests and the resume-after-kill check)."""
+        return self.root / (os.environ.get("WTB_WORK_DIR") or self.raw["paths"]["work_dir"])
 
     @property
     def output_dir(self) -> Path:

@@ -24,6 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from ..fsutil import atomic_path
 from ..models import Book, Photo, SiteAttempt
 from ..textutil import fold
 from . import ingest as ingest_stage
@@ -392,7 +393,8 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
     wp.freeze_panes = "C2"
     wp.auto_filter.ref = f"A1:{wp.cell(1, len(head)).column_letter}{wp.max_row}"
     out_xlsx.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out_xlsx)
+    with atomic_path(out_xlsx) as tmp:
+        wb.save(tmp)
 
 
 def readback(out_xlsx: Path, store, rows: list[PriceRow]) -> list[str]:

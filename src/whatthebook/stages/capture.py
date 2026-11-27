@@ -14,6 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 from ..browser import Browser
+from ..fsutil import atomic_path
 from ..sites.base import Checks, Offer, SpikeBook, clean_page, highlight_price, matches_book, run_checks
 
 SITE_MODULES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
@@ -35,7 +36,8 @@ def slug(title: str, max_len: int = 60) -> str:
 def save_jpeg(br: Browser, path: Path) -> None:
     tmp = path.with_suffix(".png")
     br.cdp.save_screenshot(str(tmp))
-    Image.open(tmp).convert("RGB").save(path, "JPEG", quality=85)
+    with atomic_path(path) as dst:
+        Image.open(tmp).convert("RGB").save(dst, "JPEG", quality=85)
     tmp.unlink()
 
 

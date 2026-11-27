@@ -39,7 +39,8 @@ ARTIFACTS = {
            "output/offers/books.csv", "output/offers/summary.json", "output/offers/screens/*.jpg", "output/index.html"],
     "M5": ["docs/milestones/m5-drive-export.md", "src/whatthebook/stages/upload.py", "src/whatthebook/stages/export.py",
            "tests/fixtures/export_golden.json", "output/catalogue.xlsx"],
-    "M6": [],
+    "M6": ["docs/milestones/m6-hardening.md", "docs/run-guide.md", "tests/test_resume_offline.py",
+           "src/whatthebook/fsutil.py"],
 }
 
 ok_all = True

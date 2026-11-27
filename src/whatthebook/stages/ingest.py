@@ -10,6 +10,7 @@ import imagehash
 from PIL import Image, ImageOps
 
 from ..config import Config
+from ..fsutil import atomic_path
 from ..models import Photo
 from ..store import Store
 
@@ -40,7 +41,8 @@ def ingest_photo(path: Path, cfg: Config, store: Store) -> Photo:
     norm = upright.copy()
     norm.thumbnail((NORM_LONG_EDGE, NORM_LONG_EDGE))
     norm_path = norm_dir / f"{pid}.jpg"
-    norm.save(norm_path, quality=90)
+    with atomic_path(norm_path) as tmp:
+        norm.save(tmp, quality=90)
     photo = Photo(id=pid, path=str(path), name=path.name, taken_at=taken,
                   width=upright.width, height=upright.height,
                   phash=str(imagehash.phash(norm)), norm_path=str(norm_path))
