@@ -35,6 +35,7 @@ Both came from listings that state neither publisher nor year (the stage rule ac
 | eBay: with 0 results, "recently viewed" cards from earlier books were parsed | report review | parse the results list only |
 | eBay: valid listings rejected because the title carried the author or "Opens in a new window" | report review | title matching strips those |
 | A closed or crashed browser produced a stream of `error` rows | run | the run (or that site's worker) stops; nothing is cached for it |
+| AbeBooks discount pages: the price marker landed on a 1×1 px screen-reader copy ("Current price: US$ 3.38"), so the outline was invisible (*A Coffin for Dimitrios*) | proof sheet (outline found in 160/161) | price elements smaller than 8 px are skipped; that attempt recaptured, same offer |
 
 *Old South, New South* on amazon.co.uk (the owner found it there) is out of scope: the storefront is amazon.com (decisions, 2026-11-26), and amazon.com has only new copies of that ISBN.
 
@@ -53,5 +54,5 @@ The sequential mode spent about 106 min in site attempts (eBay 44 min, AbeBooks 
 - ISBN pinning misses pre-ISBN copies (books from before about 1970, Polish 1980s books): a title-search fallback is a candidate.
 - "Cheapest" = cheapest among the offers loaded (eBay first page, Amazon panel up to 3 more pages).
 - 6 Amazon `none` results were restored from an earlier run instead of re-run (owner, 2026-11-27). That earlier run used the text heuristic later found to be unreliable.
-- *A Coffin for Dimitrios*: pinned to Google's Carroll & Graf ISBN, but the photo shows the Vintage cover (M3 issue; the row is flagged "видання не підтверджено").
+- *A Coffin for Dimitrios*: pinned to Google's Carroll & Graf ISBN, but the photo shows the Vintage cover. The owner accepted its prices (2026-11-27).
 - Lens shop links not used as leads yet.

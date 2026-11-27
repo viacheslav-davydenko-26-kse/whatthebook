@@ -284,6 +284,8 @@ CHECK_JS = r"""(() => {
     if (digits !== ARGS.digits) continue;
     if (!/[$£€₴]|US\$|USD|GBP|EUR|zł|\b[A-Z]{3}\s?\d/.test(t + ' ' + ((e.parentElement && e.parentElement.innerText) || '').slice(0, 60))) continue;
     const r = e.getBoundingClientRect();
+    // a screen-reader-only copy ("Current price: US$ 3.38", 1x1 px, AbeBooks in M4) cannot show the outline
+    if (r.width < 8 || r.height < 8) continue;
     if (inView(r) && visible(e)) { res.price = t.replace(/\s+/g, ' '); e.setAttribute('data-wtb-price', '1'); break; }
   }
   // visible text blocks in the viewport (for the title check, done in Python)
