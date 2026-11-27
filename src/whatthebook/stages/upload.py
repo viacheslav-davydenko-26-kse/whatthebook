@@ -58,9 +58,11 @@ class Rclone:
             raise RcloneError(f"rclone {args[0]} failed ({r.returncode}): {err.strip()[:800]}")
         return r.stdout
 
-    def lsjson(self, *parts: str, dirs_only: bool = False) -> list[dict]:
+    def lsjson(self, *parts: str, dirs_only: bool = False, recursive: bool = False) -> list[dict]:
+        """Entries with Name, Path (relative to the listed folder), ID and Hashes; `recursive` lists subfolders."""
         args = ["lsjson", self.path(*parts), "--hash"]
         args += ["--dirs-only"] if dirs_only else ["--files-only"]
+        args += ["-R"] if recursive else []
         return json.loads(self._run(*args) or "[]")
 
     def mkdir(self, *parts: str) -> None:

@@ -50,5 +50,10 @@ remote = "wtb"
 # Subfolder of the shared folder for the screenshots; created on the first upload, then reused (cached).
 folder = "WhatTheBook screenshots {date}"
 
+[publish]
+# `wtb publish BATCH`: one folder per batch in the root of the [upload] remote (the shared folder):
+# <folder>/screenshots/B###/*.jpg (shared by link) and <folder>/table-online.xlsx. "{batch}" = the batch name.
+folder = "{batch}"
+
 [export]
 path = "output/catalogue.xlsx"

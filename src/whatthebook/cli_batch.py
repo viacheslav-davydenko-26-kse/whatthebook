@@ -6,7 +6,7 @@
     wtb confirm capture BATCH     reads the proof verdicts; every price needs one; asks; records gate 2.2
     wtb report BATCH              needs gate 2.2; the self-contained folder reports/BATCH_DATE/ + .zip, checked
     wtb confirm report BATCH      re-checks the newest report folder; asks; records gate 'report'
-    wtb publish BATCH             needs gate 'report'; screenshots + table-online.xlsx on Drive (asks each time)
+    wtb publish BATCH             needs gate 'report'; Drive folder BATCH/: screenshots/ + table-online.xlsx (asks)
     wtb report-check DIR          the link and sha256 check of a report folder at any path (e.g. an unzipped copy)
     wtb status BATCH              which gates are done, stale or pending, and the next command
     wtb batch adopt NAME --from DIR   copy an existing photo folder into inbox/NAME/ (the cache is reused)
@@ -420,11 +420,11 @@ def confirm_report(batch: str):
 @app.command("publish")
 def publish(batch: str,
             check: int = typer.Option(5, help="open N random price links with no Google session afterwards")):
-    """Online publish of the confirmed report (needs gate 'report'): its screenshots to Drive (keyed by sha256,
-    the cached upload and sharing consent), then table-online.xlsx (Drive links) written into the report
-    folder, checked, and uploaded next to the screenshots. Asks every time it uploads the workbook."""
+    """Online publish of the confirmed report (needs gate 'report'): a Drive folder named after the batch in
+    the root of the shared folder, with screenshots/B###/ (shared by link) and table-online.xlsx (its price
+    links open those screenshots). Asks before it uploads or shares anything, every run."""
     import random
-    from .cli import _consent
+    import zipfile
     from .stages import publish as pb
     from .stages import report as rp
     from .stages import upload as up
@@ -447,53 +447,71 @@ def publish(batch: str,
         raise typer.Exit(1)
     typer.echo(f"report {folder.name}: check passed ({seen['files']} files, {seen['price_cells']} prices)")
 
-    # 1. screenshots (stage 7, sha-keyed; consent cached since M5)
-    ucfg = cfg.section("upload")
-    drive = up.Rclone(ucfg.get("remote", "wtb"))
-    files = pb.screenshot_files(folder, man)
-    todo, done = up.pending(store, files)
-    typer.echo(f"screenshots: {len(files)} in the report, {done} already on Drive, {len(todo)} to upload")
-    if todo and not _consent(store, "drive-upload", f"Upload {len(todo)} screenshots to the Drive folder shared "
-                             f"with you, subfolder {ucfg.get('folder', '')!r}?"):
-        raise typer.Exit(1)
-    share = bool(todo or up.unshared(store, files))
-    if share and not _consent(store, "drive-share", "Give every uploaded screenshot 'anyone with the link can "
-                                                    "view' (the shared folder itself is not changed)?"):
-        _fail(ValueError("the online workbook needs every screenshot shared by link: nothing published"))
-    res = up.upload(store, drive, files, ucfg.get("folder", "WhatTheBook screenshots {date}"), share, typer.echo)
-    for p in res.problems:
-        typer.echo(f"  PROBLEM {p}")
-    links, missing = pb.drive_files(store, folder, man)
-    if res.problems or missing or not res.folder:
-        _fail(ValueError("; ".join(missing[:5]) or "the screenshots are not all on Drive: nothing published"))
-    drive_folder = res.folder
-    typer.echo(f"screenshots on Drive: {len(links)} links to {len({d.file_id for d in links.values()})} files in "
-               f"{drive_folder!r} (uploaded {len(res.uploaded)}, adopted {len(res.adopted)}, shared {len(res.shared)})")
+    drive = up.Rclone(cfg.section("upload").get("remote", "wtb"))
+    try:
+        base = pb.folder_name(batch, cfg.section("publish").get("folder", "{batch}"))
+        folder_id = pb.find_folder(drive, base)
+        remote = pb.listing(drive, base) if folder_id else {}
+        placed, todo, renamed = pb.plan_screens(man, remote, pb.drive_state(store, batch).get("files", {}))
+    except (up.RcloneError, ValueError) as e:
+        _fail(e)
+    n_shots = len(pb.screenshot_entries(man))
+    unshared = sum(not r.shared for r in placed.values())
+    typer.echo(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}; screenshots "
+               f"{n_shots}: {len(placed)} already there, {len(todo) + len(renamed)} to upload, {unshared} of those "
+               f"there not shared yet")
 
-    # 2. table-online.xlsx in the report folder, checked against the cache and the Drive listing
+    # 1. the batch folder and its screenshots (asks every run that changes something on Drive)
+    if todo or renamed or unshared:
+        what = [f"create the folder {base!r} in the root of the shared folder"] if not folder_id else []
+        if todo or renamed:
+            what.append(f"upload {len(todo) + len(renamed)} screenshots into {base}/{pb.SHOTS_DIR}/")
+        what.append(f"give {len(todo) + len(renamed) + unshared} screenshots 'anyone with the link can view' "
+                    f"(the folders' own sharing is not changed)")
+        if not _ask("Publish to Drive: " + "; ".join(what) + "?"):
+            typer.echo("nothing uploaded or shared; nothing recorded")
+            raise typer.Exit(1)
+        try:
+            folder_id = folder_id or pb.ensure_folder(drive, base)
+            new, problems = pb.upload_screens(drive, base, folder, man, todo, renamed, typer.echo)
+            placed.update(new)
+            pb.save_drive_state(store, batch, base, folder_id, placed)
+            problems += pb.share(drive, base, placed,
+                                 on_shared=lambda r: pb.save_drive_state(store, batch, base, folder_id, placed))
+        except up.RcloneError as e:
+            _fail(e)
+        for p in problems:
+            typer.echo(f"  PROBLEM {p}")
+        if problems:
+            raise typer.Exit(1)
+    pb.save_drive_state(store, batch, base, folder_id, placed)
+    missing = [f["file"] for f in pb.screenshot_entries(man) if f["file"] not in placed]
+    if missing:
+        _fail(ValueError(f"{len(missing)} screenshots are not on Drive, e.g. {missing[0]}: nothing published"))
+    typer.echo(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link")
+
+    # 2. table-online.xlsx in the report folder, checked against the placed files and the Drive listing
     online = folder / pb.ONLINE_NAME
+    urls = {rel: r.url for rel, r in placed.items()}
     written = False
     if not (online.is_file() and (man.get("online") or {}).get("sha256") == rp.sha256(online)):
-        pb.write_online(folder, links, drive_folder)
+        pb.write_online(folder, urls, pb.online_note(base))
         man, written = pb.record_local(folder, man), True
-    problems, n_links = pb.check_online(folder, man, store)
-    if problems and not written:  # an older table-online.xlsx: write it again from the current links
-        pb.write_online(folder, links, drive_folder)
+    problems, n_links = pb.check_online(folder, man, placed)
+    if problems and not written:  # an older table-online.xlsx (other links): write it again
+        pb.write_online(folder, urls, pb.online_note(base))
         man, written = pb.record_local(folder, man), True
-        problems, n_links = pb.check_online(folder, man, store)
-    unique = list({d.file_id: d for d in links.values()}.values())
-    problems += pb.check_listing(drive, drive_folder, unique)
-    rp_problems, _ = rp.check_report(folder, store, sites, want)
-    problems += rp_problems
-    typer.echo(f"{online.name}: {n_links} price links, each = the shared Drive file of its screenshot's sha256; "
-               f"{len(unique)} files found in the Drive listing with that sha256; differs from table.xlsx only in "
-               f"link targets: {len(problems)} problems")
+        problems, n_links = pb.check_online(folder, man, placed)
+    problems += pb.check_listing(drive, base, placed)
+    problems += rp.check_report(folder, store, sites, want)[0]
+    typer.echo(f"{online.name}: {n_links} price links, each = the shared file of its screenshot in {base!r} "
+               f"(sha256 checked in the Drive listing); differs from table.xlsx only in link targets: "
+               f"{len(problems)} problems")
     for p in problems[:40]:
         typer.echo(f"  {p}")
     if problems:
         raise typer.Exit(1)
     zpath = folder.with_name(folder.name + ".zip")
-    import zipfile
     with zipfile.ZipFile(zpath) as z:
         in_zip = f"{folder.name}/{pb.ONLINE_NAME}" in z.namelist()
     if written or not in_zip:
@@ -503,41 +521,41 @@ def publish(batch: str,
     if zp:
         _fail(ValueError("; ".join(zp)))
 
-    # 3. the workbook next to the screenshots: asks every time it uploads
+    # 3. the workbook into the batch folder: asks every time it uploads
     h = rp.sha256(online)
     try:
-        name, existing = pb.remote_workbook(drive, drive_folder, online, pb.drive_name(folder.name))
+        name, existing = pb.remote_workbook(drive, base, online)
     except up.RcloneError as e:
         _fail(e)
     if existing is not None:
-        placed = pb.Placed(name, existing["ID"], h, False)
-        typer.echo(f"{name}: these exact bytes are already on Drive ({existing['ID']}): not uploaded again")
+        book = pb.Remote(name, existing["ID"], h)
+        typer.echo(f"{base}/{name}: these exact bytes are already on Drive ({existing['ID']}): not uploaded again")
     elif not _ask(f"Upload {online.name} ({online.stat().st_size / 1e3:.0f} KB, sha256 {h[:12]}) to the Drive "
-                  f"folder {drive_folder!r} as {name!r}? Its sharing is not changed."):
+                  f"folder {base!r} as {name!r}? Its sharing is not changed."):
         typer.echo(f"not uploaded: {online} is ready locally; nothing recorded")
         raise typer.Exit(1)
     else:
         try:
-            placed = pb.upload_workbook(drive, drive_folder, online, name)
+            book = pb.upload_workbook(drive, base, online, name)
         except up.RcloneError as e:
             _fail(e)
-        typer.echo(f"uploaded {name} ({placed.file_id}); sha256 read back from Drive = local {h[:12]}")
+        typer.echo(f"uploaded {base}/{name} ({book.id}); sha256 read back from Drive = local {h[:12]}")
 
     # 4. links opened with no Google session, as a reader of the workbook would
     fails = 0
-    for d in random.sample(sorted(unique, key=lambda d: d.name), min(check, len(unique))):
-        ok, why = up.check_public(d.web_view_link)
-        perms = up.is_anyone_reader(drive.permissions(drive_folder, d.name))
+    for r in random.sample(sorted(placed.values(), key=lambda r: r.path), min(check, len(placed))):
+        ok, why = up.check_public(r.url)
+        perms = up.is_anyone_reader(drive.permissions(base, r.path))
         fails += not ok or perms is False
-        typer.echo(f"  check {d.name}: {'opens' if ok else 'FAILS'} without sign-in ({why}); "
+        typer.echo(f"  check {r.path}: {'opens' if ok else 'FAILS'} without sign-in ({why}); "
                    f"anyone-with-link permission: {perms}")
     if fails:
         _fail(ValueError(f"{fails} links do not open without a Google session: not recorded as published"))
-    pb.record(store, batch, {"report": folder.name, "table_sha256": h, "zip_sha256": rp.sha256(zpath),
-                             "drive_folder": drive_folder, "drive_name": placed.name, "drive_id": placed.file_id,
-                             "uploaded": placed.uploaded, "price_links": n_links, "drive_files": len(unique),
-                             "opened": min(check, len(unique))})
-    typer.echo(f"published: https://drive.google.com/file/d/{placed.file_id}/view (folder {drive_folder!r}); "
+    pb.record(store, batch, {"layout": "batch-folder", "report": folder.name, "table_sha256": h,
+                             "zip_sha256": rp.sha256(zpath), "drive_folder": base, "drive_folder_id": folder_id,
+                             "drive_name": book.path, "drive_id": book.id, "price_links": n_links,
+                             "screenshots": len(placed), "opened": min(check, len(placed))})
+    typer.echo(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "
                f"local copy {online}")
 
 

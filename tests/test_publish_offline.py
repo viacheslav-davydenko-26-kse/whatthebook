@@ -1,8 +1,9 @@
-"""Online publish (M9): offline, synthetic batch, fake rclone Drive, scratch caches only."""
+"""Online publish into a Drive folder per batch: offline, synthetic batch, fake rclone tree, scratch caches."""
 
 from __future__ import annotations
 
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,11 +11,9 @@ from openpyxl import load_workbook
 from PIL import Image
 from typer.testing import CliRunner
 
-from test_upload_export_offline import FakeDrive
 from whatthebook.cli import app
 from whatthebook.models import Book, SiteAttempt
 from whatthebook.stages import batch as bt
-from whatthebook.stages import export as ex
 from whatthebook.stages import publish as pb
 from whatthebook.stages import report as rp
 from whatthebook.stages import upload as up
@@ -23,6 +22,69 @@ from whatthebook.store import Store
 
 SITES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 DAY = "2026-11-27"
+ABE, AMZ = "screenshots/B001/First_Book-abebooks.jpg", "screenshots/B001/First_Book-amazon.jpg"
+
+
+class TreeDrive(up.Rclone):
+    """In-memory Drive tree under the remote root, with rclone's lsjson shape (Name, Path, ID, Hashes)."""
+
+    def __init__(self):
+        super().__init__("wtb")
+        self.dirs: dict[str, str] = {}
+        self.files: dict[str, dict] = {}
+        self.links: list[str] = []
+        self.fail_link: set[str] = set()
+        self.n = 0
+
+    def _id(self):
+        self.n += 1
+        return f"FILEID{self.n:06d}xyz"
+
+    def _mk(self, path: str):
+        parts = path.split("/")
+        for k in range(1, len(parts) + 1):
+            self.dirs.setdefault("/".join(parts[:k]), self._id())
+
+    def lsjson(self, *parts, dirs_only=False, recursive=False):
+        prefix = "/".join(parts)
+        if dirs_only:
+            return [{"Name": d, "Path": d, "ID": i, "IsDir": True} for d, i in self.dirs.items()
+                    if "/" not in d and not prefix]
+        if prefix and prefix not in self.dirs:
+            raise up.RcloneError(f"directory not found: {prefix}")
+        out = []
+        for p, e in self.files.items():
+            if not p.startswith(prefix + "/"):
+                continue
+            rel = p[len(prefix) + 1:]
+            if recursive or "/" not in rel:
+                out.append({**e, "Name": rel.rsplit("/", 1)[-1], "Path": rel})
+        return out
+
+    def mkdir(self, *parts):
+        self._mk("/".join(parts))
+
+    def _put(self, src: Path, path: str):
+        self._mk(path.rsplit("/", 1)[0])
+        old = self.files.get(path)
+        self.files[path] = {"ID": old["ID"] if old else self._id(), "Hashes": {"sha256": up.sha256(src)}}
+
+    def copy_files(self, src_dir, names, *dst):
+        for n in names:
+            self._put(Path(src_dir) / n, "/".join(dst) + "/" + n)
+
+    def copyto(self, src, *dst):
+        self._put(Path(src), "/".join(dst))
+
+    def link(self, *parts):
+        path = "/".join(parts)
+        if path in self.fail_link:
+            raise up.RcloneError("rate limited")
+        self.links.append(path)
+        return "https://drive.google.com/open?id=x"
+
+    def permissions(self, *parts):
+        return [{"type": "anyone", "role": "reader"}] if "/".join(parts) in self.links else []
 
 
 def _jpg(path, shade):
@@ -31,15 +93,10 @@ def _jpg(path, shade):
     return path
 
 
-class Drive(FakeDrive):
-    def permissions(self, *parts):
-        return [{"type": "anyone", "role": "reader"}]
-
-
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """Batch `shelf`: b1 with 2 prices (distinct screenshots), b2 an exception; report built and confirmed;
-    the owner's M5 consent for uploading and sharing is cached."""
+    """Batch `shelf`: b1 with 2 prices (distinct screenshots), b2 an exception; the report is built and
+    confirmed. Drive is a fake tree."""
     monkeypatch.setenv("WTB_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setenv("WTB_INBOX_DIR", str(tmp_path / "inbox"))
     monkeypatch.setenv("WTB_REPORTS_DIR", str(tmp_path / "reports"))
@@ -66,9 +123,7 @@ def env(tmp_path, monkeypatch):
     store.put_json("shelf", bt.STAGE, bt.VERSION, reg)
     bt.record_gate(store, "shelf", "identify", bt.identify_fingerprint(books), {})
     bt.record_gate(store, "shelf", "capture", bt.capture_fingerprint(store, books, SITES, 3), {})
-    for key in ("drive-upload", "drive-share"):
-        store.put_json(key, up.CONSENT_STAGE, 1, {"approved_at": "2026-11-27T09:00:00+00:00", "question": "?"})
-    drive = Drive()
+    drive = TreeDrive()
     monkeypatch.setattr(up, "Rclone", lambda *a, **k: drive)
     opened = []
     monkeypatch.setattr(up, "check_public", lambda url, timeout=30: (opened.append(url) or True, "HTTP 200"))
@@ -87,101 +142,141 @@ def _publish(input_=None):
     return CliRunner().invoke(app, ["publish", "shelf"], input=input_)
 
 
+def _status():
+    return CliRunner().invoke(app, ["status", "shelf"]).output
+
+
 def test_publish_refuses_without_report_gate(env):
     _report(env, confirm=False)
     r = _publish()
     assert r.exit_code == 1 and "gate 'report'" in r.output
 
 
-def test_publish_uploads_checks_and_records(env):
+def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     tmp_path, store, books, drive, opened = env
     folder = _report(env)
-    r = _publish("y\n")
+    r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    shots = drive.files["WhatTheBook screenshots " + DAY]
+    assert [d for d in drive.dirs if "/" not in d] == ["shelf"]  # one folder in the root, named after the batch
+    assert set(drive.files) == {f"shelf/{ABE}", f"shelf/{AMZ}", "shelf/table-online.xlsx"}
     online = folder / pb.ONLINE_NAME
     wb = load_workbook(online)
-    links = {wb["Каталог"]["E2"].hyperlink.target, wb["Каталог"]["F2"].hyperlink.target}
-    assert links == {f"https://drive.google.com/file/d/{shots[n]['ID']}/view"
-                     for n in ("First_Book-abebooks.jpg", "First_Book-amazon.jpg")}
+    ws = wb["Каталог"]
+    assert ws["E2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files['shelf/' + ABE]['ID']}/view"
+    assert ws["F2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files['shelf/' + AMZ]['ID']}/view"
     assert pb.diff_tables(folder / "table.xlsx", online) == []
     meta = {r[0].value: r[1].value for r in wb["meta"].iter_rows()}
-    assert "Google Drive" in meta["посилання"] and DAY in meta["посилання"]
-    # the workbook is next to the screenshots, with the sha256 read back
-    name = f"shelf_{DAY}_{pb.ONLINE_NAME}"
-    assert shots[name]["Hashes"]["sha256"] == rp.sha256(online)
-    assert not any(name in l for l in drive.links)  # its sharing is not changed
-    assert sorted(opened) == sorted(links)
-    # the folder still passes its check, and the zip holds the same file
+    assert "shelf/screenshots" in meta["посилання"]
+    assert drive.files["shelf/table-online.xlsx"]["Hashes"]["sha256"] == rp.sha256(online)
+    # only the screenshots are shared by link; the workbook and the folders keep their sharing
+    assert sorted(drive.links) == [f"shelf/{ABE}", f"shelf/{AMZ}"]
+    assert sorted(opened) == sorted([ws["E2"].hyperlink.target, ws["F2"].hyperlink.target])
+    # stage 7 (the M5 screenshots folder) is not used
+    assert store.get(rp.sha256(folder / ABE), up.STAGE, up.VERSION, up.DriveFile) is None
     assert rp.check_report(folder, store, SITES, 3)[0] == []
     with zipfile.ZipFile(folder.with_name(folder.name + ".zip")) as z:
         assert z.read(f"{folder.name}/{pb.ONLINE_NAME}") == online.read_bytes()
     rec = pb.last(store, "shelf")
-    assert rec["drive_id"] == shots[name]["ID"] and rec["price_links"] == 2 and rec["uploaded"]
-    out = CliRunner().invoke(app, ["status", "shelf"]).output
-    assert "publish      done" in out and "published" in out
+    assert rec["layout"] == "batch-folder" and rec["drive_folder"] == "shelf"
+    assert rec["drive_folder_id"] == drive.dirs["shelf"] and rec["drive_id"] == drive.files["shelf/table-online.xlsx"]["ID"]
+    assert "publish      done" in _status()
 
 
-def test_rerun_uploads_nothing_and_does_not_ask(env):
+def test_rerun_uploads_nothing_and_asks_nothing(env):
     tmp_path, store, books, drive, opened = env
     _report(env)
-    assert _publish("y\n").exit_code == 0
-    n_files = sum(len(v) for v in drive.files.values())
+    assert _publish("y\ny\n").exit_code == 0
+    before = {k: dict(v) for k, v in drive.files.items()}
     r = _publish()  # no input: a question would abort
     assert r.exit_code == 0, r.output
-    assert "already on Drive" in r.output and "0 to upload" in r.output
-    assert sum(len(v) for v in drive.files.values()) == n_files
+    assert "2 already there, 0 to upload" in r.output and "already on Drive" in r.output
+    assert drive.files == before
 
 
-def test_no_answer_uploads_no_workbook(env):
+def test_no_to_the_drive_question_changes_nothing(env):
     tmp_path, store, books, drive, opened = env
-    folder = _report(env)
+    _report(env)
     r = _publish("n\n")
-    assert r.exit_code == 1 and "nothing recorded" in r.output
-    assert not any(n.endswith(pb.ONLINE_NAME) for v in drive.files.values() for n in v)
-    assert pb.last(store, "shelf") is None
-    assert (folder / pb.ONLINE_NAME).is_file()  # ready locally, listed in the manifest
-    assert rp.check_report(folder, store, SITES, 3)[0] == []
-    assert "publish      pending" in CliRunner().invoke(app, ["status", "shelf"]).output
+    assert r.exit_code == 1 and "nothing uploaded or shared" in r.output
+    assert drive.files == {} and drive.dirs == {} and pb.last(store, "shelf") is None
 
 
-def test_checks_catch_a_wrong_link_and_any_other_difference(env):
+def test_no_to_the_workbook_keeps_it_local(env):
     tmp_path, store, books, drive, opened = env
     folder = _report(env)
-    assert _publish("y\n").exit_code == 0
+    r = _publish("y\nn\n")
+    assert r.exit_code == 1 and "nothing recorded" in r.output
+    assert "shelf/table-online.xlsx" not in drive.files and len(drive.files) == 2
+    assert pb.last(store, "shelf") is None and (folder / pb.ONLINE_NAME).is_file()
+    assert rp.check_report(folder, store, SITES, 3)[0] == []
+    assert "publish      pending" in _status()
+    r = _publish("y\n")  # only the workbook question is left
+    assert r.exit_code == 0, r.output
+    assert "publish      done" in _status()
+
+
+def test_never_overwrites_another_file_at_the_same_path(env, tmp_path):
+    _, store, books, drive, _ = env
+    folder = _report(env)
+    other = tmp_path / "other.jpg"
+    other.write_bytes(b"someone else's file")
+    drive._put(other, f"shelf/{AMZ}")
+    keep = dict(drive.files[f"shelf/{AMZ}"])
+    r = _publish("y\ny\n")
+    assert r.exit_code == 0, r.output
+    assert drive.files[f"shelf/{AMZ}"] == keep
+    variant = f"shelf/screenshots/B001/First_Book-amazon-{rp.sha256(folder / AMZ)[:8]}.jpg"
+    link = load_workbook(folder / pb.ONLINE_NAME)["Каталог"]["F2"].hyperlink.target
+    assert link == f"https://drive.google.com/file/d/{drive.files[variant]['ID']}/view"
+
+
+def test_a_failed_share_resumes_without_uploading_again(env):
+    tmp_path, store, books, drive, opened = env
+    _report(env)
+    drive.fail_link = {f"shelf/{AMZ}"}
+    r = _publish("y\n")
+    assert r.exit_code == 1 and "sharing failed" in r.output and pb.last(store, "shelf") is None
+    ids = {k: v["ID"] for k, v in drive.files.items()}
+    drive.fail_link = set()
+    r = _publish("y\ny\n")
+    assert r.exit_code == 0, r.output
+    assert "2 already there, 0 to upload, 1 of those there not shared yet" in r.output
+    assert {k: v["ID"] for k, v in drive.files.items() if k in ids} == ids
+    assert sorted(drive.links) == [f"shelf/{ABE}", f"shelf/{AMZ}"]
+
+
+def test_checks_catch_a_wrong_link_any_other_difference_and_a_listing_mismatch(env):
+    tmp_path, store, books, drive, opened = env
+    folder = _report(env)
+    assert _publish("y\ny\n").exit_code == 0
+    placed = {k: pb.Remote(**v) for k, v in pb.drive_state(store, "shelf")["files"].items()}
     online = folder / pb.ONLINE_NAME
     wb = load_workbook(online)
     ws = wb["Каталог"]
     ws["E2"].hyperlink, ws["C2"] = ws["F2"].hyperlink.target, 1991  # E2 opens F2's screenshot; year changed
     wb.save(online)
-    problems, _ = pb.check_online(folder, pb.manifest(folder), store)
-    text = "\n".join(problems)
+    text = "\n".join(pb.check_online(folder, pb.manifest(folder), placed)[0])
     assert "Каталог!E2 (b1): link" in text and "Каталог!C2: (1990" in text
     assert any("sha256 differs" in p for p in rp.check_report(folder, store, SITES, 3)[0])
-
-
-def test_listing_check_and_never_overwrite(env, tmp_path):
-    _, store, books, drive, _ = env
-    folder = _report(env)
-    assert _publish("y\n").exit_code == 0
-    dname = "WhatTheBook screenshots " + DAY
-    entry = drive.files[dname]["First_Book-amazon.jpg"]
-    entry["Hashes"] = {"sha256": "0" * 64}  # Drive no longer holds those bytes
-    d = store.get(rp.sha256(folder / "screenshots/B001/First_Book-amazon.jpg"), up.STAGE, up.VERSION, up.DriveFile)
-    assert pb.check_listing(drive, dname, [d]) == [f"First_Book-amazon.jpg: Drive sha256 000000000000 != cached "
-                                                  f"{d.screenshot_sha256[:12]}"]
-    other = tmp_path / "x.xlsx"
-    other.write_bytes(b"other bytes")
-    name, existing = pb.remote_workbook(drive, dname, other, f"shelf_{DAY}_{pb.ONLINE_NAME}")
-    assert existing is None and name == f"shelf_{DAY}_table-online-{rp.sha256(other)[:8]}.xlsx"
+    drive.files[f"shelf/{AMZ}"]["Hashes"] = {"sha256": "0" * 64}  # Drive no longer holds those bytes
+    assert pb.check_listing(drive, "shelf", placed) == [
+        f"{AMZ}: Drive sha256 000000000000 != {placed[AMZ].sha256[:12]}"]
 
 
 def test_rebuilt_report_makes_publish_stale(env):
     tmp_path, store, books, drive, opened = env
     _report(env)
-    assert _publish("y\n").exit_code == 0
-    _report(env)  # the same content rebuilt: table-online.xlsx is gone until the next publish
-    assert "publish      stale" in CliRunner().invoke(app, ["status", "shelf"]).output
-    r = _publish("y\n")  # a new table-online.xlsx (asked again unless its bytes are already on Drive)
+    assert _publish("y\ny\n").exit_code == 0
+    _report(env)  # rebuilt: table-online.xlsx is gone until the next publish
+    assert "publish      stale" in _status()
+    r = _publish("y\n")  # screenshots are all there; a new workbook (asked unless its bytes are on Drive)
     assert r.exit_code == 0, r.output
-    assert "publish      done" in CliRunner().invoke(app, ["status", "shelf"]).output
+    assert "publish      done" in _status()
+
+
+def test_folder_name():
+    assert pb.folder_name("shelf") == "shelf"
+    assert pb.folder_name("shelf", "WhatTheBook {batch}") == "WhatTheBook shelf"
+    for bad in ("{batch}/x", ".hidden", ""):
+        with pytest.raises(ValueError):
+            pb.folder_name("shelf", bad)
