@@ -69,6 +69,7 @@ work/                         cache (git-ignored); the source of truth for every
   review.xlsx                   human review queue
 output/                       generated reports (git-ignored), rebuilt from work/state.db
   index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots
+  catalogue.xlsx                the deliverable (`wtb export`); price links open the Drive copies (`wtb upload`)
   identify/                     books.csv/json, exceptions.csv, summary.json, eval/, qa/
   offers/                       attempts.csv, books.csv, exceptions.csv, summary.json,
                                 screens/ (priced only), rejected/, unused/, qa/
@@ -80,5 +81,5 @@ output/                       generated reports (git-ignored), rebuilt from work
 ## Configuration and secrets
 
 - `config.toml` (committed): sites and their priority, storefront URLs, pacing, thresholds, Open Library contact email (left blank for the user to fill in).
-- `.env` (git-ignored): `ANTHROPIC_API_KEY` (optional, off by default), `GOOGLE_BOOKS_API_KEY` (optional), `WTB_DRIVE_CLIENT_SECRETS` (path to the OAuth client JSON).
-- The Drive OAuth token is stored in `~/.config/whatthebook/token.json`, outside the repo.
+- `.env` (git-ignored): `ANTHROPIC_API_KEY` (optional, off by default), `GOOGLE_BOOKS_API_KEY` (optional), `WTB_DRIVE_FOLDER_ID` (the shared Drive folder, for reference; rclone holds it as `root_folder_id`).
+- Drive access is the rclone remote `wtb` (`config.toml` `[upload]`); its OAuth token lives in rclone's own config (`~/.config/rclone/rclone.conf`), outside the repo.

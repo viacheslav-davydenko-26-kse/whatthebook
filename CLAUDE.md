@@ -1,6 +1,6 @@
 # WhatTheBook
 
-WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Outputs: `output/identify/`, `output/offers/`, `output/logs/`, and `output/index.html` + `README.md` (the map of what is where). Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
+WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Outputs: `output/catalogue.xlsx` (the deliverable), `output/identify/`, `output/offers/`, `output/logs/`, and `output/index.html` + `README.md` (the map of what is where). Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
 
 ## Commands
 ```bash
@@ -13,6 +13,8 @@ uv run wtb review export|import  # human review queue (work/review.xlsx)
 uv run wtb offers [--book ID]    # stages 5-6: prices + screenshots, one browser per site in parallel (live, resumable)
 uv run wtb offers-report         # rebuild output/offers reports + output/index.html offline
 uv run wtb offers-exception ID SITE --reason ...  # reject an audited price
+uv run wtb upload [--limit N]    # stage 7: priced screenshots -> shared Drive folder via rclone, shared by link (asks once)
+uv run wtb export                # stage 8: output/catalogue.xlsx, then re-checks every price cell and link
 uv run wtb index                 # output/index.html: book -> photo -> attempts -> screenshots -> raw pages
 uv run wtb proof build|import    # proof.xlsx: every price link -> its screenshot, OCR-checked; owner verdicts
 uv run wtb qa sample             # contact sheets of random screenshots (output/offers/qa/)
@@ -38,14 +40,14 @@ uv run wtb --offline ...         # replay from cache, no browser
 - `docs/status.md`: **read first**; milestone progress, open items, next step.
 - `docs/milestones-1-2-conclusion.md`: what was done and learned in M1–M2, open issues; read before M3+.
 - `docs/spikes/`: full M1/M2 spike reports with numbers and audit findings.
-- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md`, `m4-offers-capture.md`).
+- `docs/milestones/`: M3+ milestone reports (`m3-identify-all.md`, `m4-offers-capture.md`, `m5-drive-export.md`).
 - `docs/overview.md`: goal, scope, key rules from the owner's notes.
 - `docs/decisions.md`: owner's answers, rejected alternatives, sources. Read before changing approach.
 - `docs/architecture.md`: stages, caching and resume, browser pacing, captcha handling, package layout.
 - `docs/data-model.md`: pydantic models and the workbook layout.
 - `docs/stages/identification.md`: ingest, Lens, candidates, scoring, grouping, review.
 - `docs/stages/offers-capture.md`: offer search and filtering, screenshot cleaning and checks.
-- `docs/stages/upload-export.md`: Drive OAuth upload and the Excel writer.
+- `docs/stages/upload-export.md`: Drive upload (rclone) and the Excel writer.
 - `docs/sites.md`: per-site storefronts, protection seen, selectors.
 - `docs/testing.md`: test strategy, ground-truth sets (dev + held-out, owner-confirmed).
 - `docs/roadmap.md`: milestones and pass bars.

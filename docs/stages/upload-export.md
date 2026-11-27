@@ -13,11 +13,19 @@
 - **Ask first.** Both the first upload and any sharing change require the owner's explicit confirmation. The CLI asks interactively; `--yes` is never assumed.
 - **Link format:** `https://drive.google.com/file/d/<file_id>/view`, as in the reference workbook.
 
+### As built (M5, 2026-11-27)
+- `wtb upload` (`stages/upload.py`): the files are exactly the priced screenshots (E–G of `Каталог`). rclone calls: `mkdir` (subfolder, once; its name and ID cached under `drive-folder`), `lsjson --hash` (names, IDs, sha256), one `copy --files-from-raw --no-traverse` for the batch, `link` per file (creates the "anyone, reader" permission), `lsjson -M --drive-metadata-permissions read` to read a file's permissions back.
+- After the copy, a file is recorded (`DriveFile`, stage `drive`, keyed by the full sha256) only if Drive's sha256 equals the local file's. A file already in Drive with the same name and bytes is adopted, so a killed upload resumes without duplicates. A recapture with the same name but other bytes is uploaded as `<name>-<sha8>.jpg`: a file a workbook already links to is never overwritten.
+- Consent: the CLI asks once for the upload and once for sharing and caches the answer (stage `consent`, items `drive-upload`, `drive-share`, with the time). The owner approved both on 2026-11-27 (test file first, then all).
+- After a run, `--check N` (default 5) opens N random links with no Google session (must be HTTP 200 on drive.google.com, not a sign-in redirect) and reads their permissions.
+- Speed: Drive throttles rclone's shared client. The first batch (160 files, 27 MB) ran about 4 s per file; the 600 s subprocess limit killed it at 150 files, and the rerun adopted those 150 and uploaded the rest. Copies now have no time limit.
+
 ## 8 export (Excel)
 - openpyxl, not pandas: pandas cannot write per-cell hyperlinks and number formats.
 - Layout, headers and number formats are described in [../data-model.md](../data-model.md#workbook-layout-export).
 - Prices are numeric cells with a currency number format and a hyperlink. The value is `Screenshot.visible_price`.
 - **Average (H): not computed** (owner, 2026-11-27). The header stays and the cells are empty; no exchange rates are fetched. To make it easy by hand: E–G hold plain numbers in the site's currency, column I `валюта` names the currencies, and the `meta` sheet says how to average (`=AVERAGE(E2:G2)` for a one-currency row; convert first for a mixed row). In the M4 data 53 of 62 priced rows have one currency.
 - Column widths are copied from the reference workbook (A≈12, B≈54, C≈14, D≈9, E–H≈14–17). Headers are frozen.
-- If links still point at local files (upload not done yet), they are `file://` links and the `meta` sheet says so.
+- If links still point at local files (upload not done yet), they are `file://` links and the `meta` sheet says so; `wtb export` then fails its check unless `--local-ok`.
+- `wtb export` writes `output/catalogue.xlsx` and re-opens it (`check_workbook`): every price cell is a number equal to the parsed `visible_price` (which must equal the recorded price, or the export stops), has its currency's number format, and links to the Drive file with that screenshot's sha256, which must be shared; H is empty; I matches E–G; all sheets and headers are present.
 - Golden-file tests compare values, formats and hyperlinks. See [../testing.md](../testing.md).
