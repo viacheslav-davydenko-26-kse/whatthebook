@@ -38,7 +38,7 @@ renumbered. Its book list is cached under `books`/`batch:<name>`. `wtb capture` 
 
 `wtb publish` is not a gate: it records stage `publish`/`<batch>` (report folder, `table-online.xlsx` sha256,
 the batch's Drive folder, the workbook's Drive name and ID) after the upload and the link checks; stage
-`publish-drive`/`<batch>` caches every file placed in the batch's Drive folder `<batch>/`. `wtb status` shows it `stale` when the newest report
+`publish-drive`/`<batch>` caches every file placed in the batch's Drive folder (`<batch>_<YYYY-MM-DD>/`, config [publish] folder). `wtb status` shows it `stale` when the newest report
 folder or its `table-online.xlsx` is no longer the one published.
 
 Screenshot names are unique across batches: slugs come from every known book (all batches), and

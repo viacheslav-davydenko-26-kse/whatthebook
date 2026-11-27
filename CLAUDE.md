@@ -10,7 +10,7 @@ uv run pytest -m live            # live tests: hit real sites, opt-in only
 uv run wtb identify|capture <batch>          # batch flow on inbox/<batch>/ (M7); gates: wtb confirm identify|capture <batch>
 uv run wtb status <batch>        # gates done/stale/pending + next command; wtb batch adopt NAME --from DIR
 uv run wtb report <batch>        # M8: reports/<batch>_<date>/ + .zip (relative links); wtb confirm report; wtb report-check DIR
-uv run wtb publish <batch>       # Drive folder <batch>/: screenshots/ (shared by link) + table-online.xlsx; asks first
+uv run wtb publish <batch>       # Drive folder <batch>_<date>/: screenshots/ + table-online.xlsx, folder shared by link; asks first
 uv run wtb run <photos_dir>      # stages 0-4 (ingest, Lens, resolve, review queue); resumable
 uv run wtb ingest|lens|resolve <photos_dir>  # one identification stage (lens --redo; resolve --offline)
 uv run wtb review export|import  # human review queue (work/review.xlsx)

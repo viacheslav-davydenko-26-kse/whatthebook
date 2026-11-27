@@ -60,16 +60,27 @@ The owner asked for one Drive folder per batch instead of the shared screenshots
 reworked for it (details in stages/upload-export.md): the batch folder is found or created in the root, the
 report's screenshots are uploaded into it in the report's own layout (sha256 read back, never overwrite,
 shared by link), the workbook links to those files and goes into the same folder. It no longer uses stage 7's
-sha-keyed cache or its consent: every run that uploads or shares asks first. `test-11-27-75` was not
-re-published (its screenshots are on Drive already; owner, 2026-11-27).
+sha-keyed cache or its consent: every run that uploads or shares asks first. Folder name = the report name (`{report}` = `<batch>_<YYYY-MM-DD>`, owner's example). Sharing: the batch folder
+is shared by link in one call (owner, 2026-11-27, after per-file sharing proved slow); `[publish] share =
+"files"` is the per-file fallback.
 
-- Tests: `tests/test_publish_offline.py` now 10 tests with a fake rclone tree: refuses without gate `report`;
-  creates one root folder named after the batch with `screenshots/B001/…` and `table-online.xlsx`, links =
-  those file IDs, only screenshots shared, stage 7 untouched; re-run uploads and asks nothing; `n` to the Drive
+Test run (owner's request): `wtb publish test-11-27-75` into `test-11-27-75_2026-11-27/` (log
+`output/logs/publish-test-11-27-75-folder.log`). It started before folder sharing existed, so it shared per
+file: upload of 161 screenshots about 11 min, sharing about 70 min (about 25 s per `rclone link`, Drive
+throttles rclone's shared client). Results: 161 price links = the batch-folder file of each screenshot, all
+in the listing with their sha256; 0 problems; `table-online.xlsx` uploaded (ID `11FMviHGVG_DiNk0mgJwHT5nQk5JoQnLB`),
+sha256 `a636808c…` read back from the listing and with `rclone cat`; 5/5 links opened by the command, and 5/5
+more (seed 11) each open their own screenshot with no session; `wtb report-check` 0 problems. The first M9
+copy in the M5 folder stays. Folder sharing itself has not run on real Drive yet: the first new batch is its
+live test.
+
+- Tests: `tests/test_publish_offline.py` now 11 tests with a fake rclone tree: refuses without gate `report`;
+  creates one root folder named after the report with `screenshots/B001/…` and `table-online.xlsx`, links =
+  those file IDs, one sharing call on the folder, stage 7 untouched; re-run uploads and asks nothing; `n` to the Drive
   question changes nothing; `n` to the workbook keeps it local and the next run asks only that; another file
-  at the same path is kept and the new one gets `-<sha8>`; a failed share resumes without re-uploading; the
+  at the same path is kept and the new one gets `-<sha8>`; a failed folder share resumes without re-uploading; mode `files` shares each screenshot only and resumes; the
   checks catch a swapped link, a changed cell and a Drive sha256 mismatch; a rebuilt report goes stale;
-  folder-name validation. Offline suite 90 passed.
+  folder names (`{report}`, `{batch}`, `{date}`). Offline suite 91 passed.
 - Read-only check with the real rclone remote: `lsjson -R` entries have `Path`, `ID`, `Hashes`; a missing
   batch folder lists as empty; no folder `test-11-27-75` exists in the root. Nothing was uploaded.
 

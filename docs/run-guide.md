@@ -38,7 +38,7 @@ which gates are done at any point.
 | 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (✓, or ✗ and a reason), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
 | 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `reports/BATCH_YYYY-MM-DD/` and `reports/BATCH_YYYY-MM-DD.zip`, then checks every link and file (must say 0 problems) |
 | 6 confirm report | open `reports/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
-| 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | it **asks** before creating the Drive folder `BATCH/` in the shared folder, uploading the screenshots into `BATCH/screenshots/` and sharing each by link; then it writes `table-online.xlsx` into the report folder (links to those screenshots), checks it, rebuilds the zip and **asks** again before uploading it to `BATCH/`. It reads the sha256 back and opens 5 links with no Google session |
+| 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | it **asks** before creating the Drive folder `BATCH_YYYY-MM-DD/` in the shared folder, uploading the screenshots into `BATCH_YYYY-MM-DD/screenshots/` and sharing the folder by link (one call; everything in it inherits it); then it writes `table-online.xlsx` into the report folder (links to those screenshots), checks it, rebuilds the zip and **asks** again before uploading it to `BATCH_YYYY-MM-DD/`. It reads the sha256 back and opens 5 links with no Google session |
 
 A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
 gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
@@ -57,11 +57,12 @@ day replaces that day's folder and zip once the new one is complete.
 
 **Online copy (step 7).** `table-online.xlsx` is `table.xlsx` with each price link opening the Drive file of that
 screenshot in the batch's Drive folder and the `meta` row `посилання` saying so; nothing else differs. On Drive:
-`<shared folder>/BATCH/screenshots/B###/*.jpg` (each shared by link) and `BATCH/table-online.xlsx` (sharing not
-changed, so it opens for whoever can open the shared folder). A rebuilt report needs `wtb publish` again
+`<shared folder>/BATCH_YYYY-MM-DD/screenshots/B###/*.jpg` and `BATCH_YYYY-MM-DD/table-online.xlsx`; the folder is shared
+"anyone with the link can view", so both open for anyone with a link (`[publish] share = "files"` shares only
+each screenshot instead: one slow Drive call per file, about 25 s each with rclone's shared client). A rebuilt report needs `wtb publish` again
 (`wtb status` shows `publish stale`); a file with other bytes at the same path is uploaded as `…-<sha8>`, never
 over the old one. Answering `n` uploads nothing and records nothing; the local file stays. Batch
-`test-11-27-75` was published before this layout, into the M5 screenshots folder.
+`test-11-27-75` is in `test-11-27-75_2026-11-27/` (re-published 2026-11-27; its first M9 copy stays in the M5 folder).
 
 The steps below are the single stages the batch flow is built on. They still work on their own.
 
