@@ -78,7 +78,7 @@ Follows the reference workbook's column order and Ukrainian headers. Prices are 
 |---|---|---|
 | A | Примітка | fixed short Ukrainian notes (year uncertain, set completeness, "пропозицій: 1 з 3", etc.) |
 | B | Автор, назва | `Author. Title: Subtitle` (+ ` (12 Bde. in 4 vols)` for sets) |
-| C | рік | int; or text `1962?` when `year_certain` is false |
+| C | рік | int (no "?": an unconfirmed edition is shown by the note "видання не підтверджено", owner 2026-11-27) |
 | D | кількість | int, default 1 |
 | E–G | ціна 1–3 | number with currency number format (`[$$-409]#,##0.00`, `[$£-809]#,##0.00`, `#,##0.00 [$₴-422]`…), hyperlink to the Drive file |
 | H | ціна середня | USD average of the filled prices, converted at that day's ECB rate |

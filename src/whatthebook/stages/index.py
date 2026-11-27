@@ -13,7 +13,7 @@ from pathlib import Path
 from ..models import Book, LensResult, Photo, SiteAttempt
 from . import ingest as ingest_stage
 from . import lens as lens_stage
-from .offers import PRICED_STATUSES, STAGE_PREFIX, VERSION, book_outcome, cover_summary
+from .offers import PRICED_STATUSES, STAGE_PREFIX, VERSION, book_outcome, cover_summary, edition_confirmed
 
 BOOKS_STAGE, BOOKS_VERSION = "books", 1
 SITE_NAMES = {"abebooks": "AbeBooks", "amazon": "Amazon", "ebay": "eBay", "worldofbooks": "World of Books",
@@ -95,7 +95,8 @@ def write_index(cfg, store, sites: list[str], want: int = 3) -> Path:
     for n, b in enumerate(books, 1):
         priced = b.status in PRICED_STATUSES
         rows = book_attempts(store, b, sites, want) if priced else []
-        oc = book_outcome(b, [a for _, a, _ in rows if a is not None], sites, want) if priced else None
+        atts = [a for _, a, _ in rows if a is not None]
+        oc = book_outcome(b, atts, sites, want, edition_confirmed(store, atts, want)) if priced else None
         outcome = oc["outcome"] if oc else f"not_priced_{b.status}"
         counts[outcome] += 1
         photos = []
@@ -143,11 +144,14 @@ def write_index(cfg, store, sites: list[str], want: int = 3) -> Path:
         table = ("<table><tr><th>Site</th><th>Price</th><th>Offer, checks, raw pages</th><th>Screenshot</th></tr>"
                  + "".join(trs) + "</table>") if trs else \
             f'<p class="muted">Not priced: identification status <b>{_e(b.status)}</b>.</p>'
-        year = f"{b.year or ''}{'' if b.year_certain or not b.year else '?'}"
+        year = (f'<span title="year from Google (Lens overview or the catalogue record of an ISBN in the Lens '
+                f'results), not printed in the photo">{b.year}?</span>' if b.year and not b.year_certain
+                else str(b.year or ""))
         meta = " · ".join(x for x in [_e(b.author), _e(b.publisher), year, _e(b.language), _e(b.volumes)] if x)
         chips = [f'<span class="chip">{_e(outcome.replace("_", " "))}</span>', f'<span class="chip">{_e(b.status)}</span>',
                  f'<span class="chip">ISBN {_e(b.isbn)}</span>' if b.isbn else '<span class="chip">no ISBN: title search</span>',
                  f'<span class="chip">confidence {b.confidence:.2f}</span>',
+                 '<span class="chip">edition confirmed by owner (proof sheet)</span>' if oc and oc["confirmed"] else "",
                  f'<span class="chip">cover: {_e(cover_summary(oc["ok"]))}</span>' if oc and oc["ok"] else ""]
         notes = f'<div class="small">{_e("; ".join(oc["notes"]))}</div>' if oc and oc["notes"] else ""
         ident = ("<details><summary>identification evidence</summary><ul class='small'>"

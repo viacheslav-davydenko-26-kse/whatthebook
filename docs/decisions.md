@@ -46,6 +46,7 @@
 | Re-runs | Books with no price are not re-run for M4; the milestone closes with what was found. |
 | amazon.co.uk | Out of scope: the Amazon storefront stays amazon.com (2026-11-26). |
 | Speed | Each site runs in its own browser in parallel; per-domain pacing unchanged. Lowering the pacing itself is pending the owner's approval. |
+| Edition note and year "?" | The owner checked every price in `proof.xlsx` (photo next to the shop page). A book whose prices are all accepted there is edition-confirmed and loses "видання не підтверджено"; "пропозицій: N з 3" and "рік у пропозиції не вказано" stay. The catalogue year is a plain number; "?" stays only in internal reports. |
 
 ## Alternatives considered
 

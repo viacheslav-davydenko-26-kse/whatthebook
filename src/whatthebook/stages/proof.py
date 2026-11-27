@@ -11,7 +11,8 @@ Independent evidence per priced screenshot (offline, cached in work/state.db und
 - `Каталог (демо)`: the M5 table with local links (E-G open the screenshot); after writing, the file is
   read back and every link is followed to its screenshot (book, price and OCR must agree);
 - `Перевірка цін`: one row per price with the owner's photo, the page crop, the price crop, every check,
-  and a `Ваш висновок` column; `wtb proof import` turns a "✗" verdict into a price exception."""
+  and a `Ваш висновок` column; `wtb proof import` turns a "✗" verdict into a price exception, and a book
+  whose prices are all accepted counts as edition-confirmed (its note "видання не підтверджено" goes)."""
 
 from __future__ import annotations
 
@@ -230,6 +231,16 @@ def _thumb(src: np.ndarray, out: Path, max_w: int, max_h: int) -> Path:
     return out
 
 
+def _verdict(store, a: SiteAttempt) -> tuple[str, str]:
+    """The owner's cached verdict for this offer, so a rebuild keeps what was filled in."""
+    from ..models import PriceVerdict
+    from .offers import VERDICT_PREFIX, VERDICT_VERSION
+    v = store.get_any(a.book_id, VERDICT_PREFIX + a.site, VERDICT_VERSION, PriceVerdict)
+    if v is None or (v.price, v.currency, v.url) != (a.price, a.currency, a.url):
+        return "", ""
+    return v.verdict, v.comment
+
+
 def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: list[Book], out_xlsx: Path,
                    notes: dict[str, str]) -> None:
     from openpyxl import Workbook
@@ -259,7 +270,9 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
         ("", ""),
         ("Як перевіряти", "Аркуш «Перевірка цін»: фото власника ↔ сторінка магазину ↔ обведена ціна ↔ число в клітинці. "
                           "Рядки з проблемами — червоні, вгорі. Колонка «Ваш висновок»: оберіть ✓ або ✗; "
-                          "потім `uv run wtb proof import` перенесе ✗ у винятки (ціна не піде в каталог)."),
+                          "потім `uv run wtb proof import`: ✗ стає винятком (ціна не піде в каталог); якщо всі ціни книги "
+                          "прийнято, видання вважається підтвердженим власником і примітка «видання не "
+                          "підтверджено» зникає. Висновки зберігаються: перебудова аркуша їх не стирає."),
         ("Каталог (демо)", "Так виглядатиме таблиця M5. Клітинки ціна 1–3 відкривають локальний скриншот "
                            "(у M5 — посилання на Google Drive). Після запису файл перечитано: кожне посилання "
                            "веде на скриншот тієї ж книги з тією ж ціною."),
@@ -289,7 +302,7 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
         prs = by_book.get(b.id, [])
         if not prs:
             continue
-        year = b.year if b.year and b.year_certain else (f"{b.year}?" if b.year else "")
+        year = b.year or ""  # a number: uncertainty is the row's note (owner, 2026-11-27)
         ws.append([notes.get(b.id, ""), f"{b.author}. {b.title}" if b.author else b.title, year, b.quantity,
                    None, None, None, None, "", b.id])
         i = ws.max_row
@@ -328,7 +341,7 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
                    "✓" if pf and pf.outline else "✗", "✓" if pf and pf.price_match else "✗",
                    f"{pf.title_score:.0%}" if pf else "", ("✓" if r.a.checks.get("edition_ok") else "✗") if r.book.isbn else "немає ISBN",
                    "" if r.a.cover_inliers is None else r.a.cover_inliers, "; ".join(r.issues) or "—",
-                   "", "", None, None, None, "відкрити", r.book.id, r.a.site])
+                   *_verdict(store, r.a), None, None, None, "відкрити", r.book.id, r.a.site])
         i = wp.max_row
         wp.cell(i, 6).number_format = CUR_FMT.get(r.a.currency, f'#,##0.00 "{r.a.currency}"')
         wp.cell(i, 21).hyperlink = rel

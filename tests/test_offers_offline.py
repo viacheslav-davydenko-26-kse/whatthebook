@@ -202,3 +202,31 @@ def test_index_links_book_to_attempts(tmp_path):
     page = write_index(cfg, store, st.DEFAULT_SITES, 3).read_text()
     assert "offers/screens/T-AbeBooks-1.jpg" in page and "ok · not needed" in page
     assert (tmp_path / "output" / "README.md").exists()
+
+
+def test_owner_verdicts_confirm_the_edition(tmp_path):
+    """All prices accepted in the proof sheet -> the edition note goes; a changed offer or a ✗ keeps it."""
+    from datetime import datetime, timezone
+    from whatthebook.models import PriceVerdict
+    store = Store(tmp_path / "s.db")
+    book = Book(id="b1", photo_ids=[], title="T", author="A", status="auto_flagged")
+    atts = [_att(s, "ok", price="5.00") for s in ("abebooks", "amazon")]
+    for a in atts:
+        a.book_id, a.url = "b1", f"https://{a.site}/x"
+    sites = st.DEFAULT_SITES
+
+    def verdict(a, v, price=None):
+        store.put("b1", st.VERDICT_PREFIX + a.site, st.VERDICT_VERSION,
+                  PriceVerdict(book_id="b1", site=a.site, verdict=v, price=price or a.price, currency=a.currency,
+                               url=a.url, decided_at=datetime.now(timezone.utc)))
+
+    assert st.NOTE_EDITION in st.book_outcome(book, atts, sites, 3, st.edition_confirmed(store, atts))["notes"]
+    verdict(atts[0], "Accept")
+    assert not st.edition_confirmed(store, atts)  # one price still without a verdict
+    verdict(atts[1], "Ціна правильна")  # free text counts as accepted
+    oc = st.book_outcome(book, atts, sites, 3, st.edition_confirmed(store, atts))
+    assert st.NOTE_EDITION not in oc["notes"] and "пропозицій: 2 з 3" in oc["notes"]
+    verdict(atts[1], "Accept", price="9.99")  # the verdict was for another offer
+    assert not st.edition_confirmed(store, atts)
+    verdict(atts[1], "✗ не те видання")
+    assert not st.edition_confirmed(store, atts)

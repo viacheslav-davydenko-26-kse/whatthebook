@@ -155,3 +155,21 @@ class SiteAttempt(BaseModel):
     captchas: int = 0
     seconds: float = 0.0
     attempted_at: datetime | None = None
+
+
+class PriceVerdict(BaseModel):
+    """The owner's verdict on one price from the proof sheet (`wtb proof import`). Cached per
+    (book_id, "verdict:<site>"); it applies only while the attempt still has the same offer."""
+
+    book_id: str
+    site: str
+    verdict: str  # as typed: "✓ так", "Accept", free text ...; "✗ ..." rejects the price
+    comment: str = ""
+    price: str = ""
+    currency: str = ""
+    url: str = ""
+    decided_at: datetime
+
+    @property
+    def accepted(self) -> bool:
+        return bool(self.verdict.strip()) and not self.verdict.strip().startswith("✗")

@@ -374,7 +374,7 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
     import json
     from collections import Counter
     from .models import SiteAttempt
-    from .stages.offers import STAGE_PREFIX, VERSION, book_outcome, cover_summary, fix_slots
+    from .stages.offers import STAGE_PREFIX, VERSION, book_outcome, cover_summary, edition_confirmed, fix_slots
     out.mkdir(parents=True, exist_ok=True)
     books = _priced_books(store)
     rows, outcomes = [], []
@@ -386,7 +386,7 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
             if (a := store.get_any(b.id, STAGE_PREFIX + s, VERSION, SiteAttempt)) is not None:
                 attempts.append(a)
         fix_slots(attempts, store, want)
-        oc = book_outcome(b, attempts, site_list, want)
+        oc = book_outcome(b, attempts, site_list, want, edition_confirmed(store, attempts, want))
         outcomes.append(oc)
         for a in attempts:
             rows.append({"book_id": b.id, "author": b.author, "title": b.title[:80], "isbn": b.isbn,
@@ -411,12 +411,12 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
         w.writerows(rows)
     with (out / "books.csv").open("w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["book_id", "outcome", "book_status", "author", "title", "year", "isbn",
+        w.writerow(["book_id", "outcome", "book_status", "edition_confirmed", "author", "title", "year", "isbn",
                     "price1", "price2", "price3", "screenshots", "pending_sites", "cover", "notes"])
         for oc in outcomes:
             b, ok = oc["book"], oc["ok"][:want]
             prices = [f"{a.price} {a.currency} ({a.site})" for a in ok] + [""] * (want - len(ok))
-            w.writerow([b.id, oc["outcome"], b.status, b.author, b.title, f"{b.year or ''}{'' if b.year_certain else '?'}",
+            w.writerow([b.id, oc["outcome"], b.status, oc["confirmed"], b.author, b.title, f"{b.year or ''}{'' if b.year_certain else '?'}",
                         b.isbn, *prices, " ".join(Path(a.screenshot).name for a in ok),
                         " ".join(f"{a.site}:{a.status}" for a in oc["pending"]), cover_summary(ok), "; ".join(oc["notes"])])
     with (out / "exceptions.csv").open("w", newline="") as f:  # prices rejected by the visual audit
@@ -477,7 +477,7 @@ PROOF_XLSX = OFFERS_OUT / "proof.xlsx"
 def proof_build():
     """Check every priced screenshot offline (outline in the pixels, OCR of the price and title, link and file
     name) and write output/offers/proof.xlsx; then read the workbook back and follow every price link."""
-    from .stages.offers import book_outcome
+    from .stages.offers import book_outcome, edition_confirmed
     from .stages.proof import collect, readback, run_proofs, write_workbook
     from .stages.index import book_attempts
     cfg, store = _ctx()
@@ -488,7 +488,7 @@ def proof_build():
     notes = {}
     for b in books:
         atts = [a for _, a, _ in book_attempts(store, b, sites, want) if a is not None]
-        notes[b.id] = "; ".join(book_outcome(b, atts, sites, want)["notes"])
+        notes[b.id] = "; ".join(book_outcome(b, atts, sites, want, edition_confirmed(store, atts, want))["notes"])
     write_workbook(store, books, rows, books, PROOF_XLSX, notes)
     problems = readback(PROOF_XLSX, store, rows)
     bad = [r for r in rows if r.issues]
@@ -502,21 +502,43 @@ def proof_build():
 
 @proof_app.command("import")
 def proof_import(path: Path = PROOF_XLSX):
-    """Read `Ваш висновок` from proof.xlsx: every "✗ ..." verdict becomes a price exception (never priced)."""
+    """Read `Ваш висновок` from proof.xlsx and cache every verdict. "✗ ..." makes the price an exception (never
+    priced); any other filled verdict accepts it. A book whose prices are all accepted counts as
+    edition-confirmed: its note "видання не підтверджено" goes. Empty verdicts are left as they are."""
+    from datetime import datetime, timezone
     from openpyxl import load_workbook
+    from .models import PriceVerdict, SiteAttempt
+    from .stages.offers import STAGE_PREFIX, VERDICT_PREFIX, VERDICT_VERSION, VERSION
+    from .stages.proof import VERDICTS
     cfg, store = _ctx()
     ws = load_workbook(path)["Перевірка цін"]
     head = [c.value for c in ws[1]]
     iv, ic, ib, isite = (head.index(k) for k in ("Ваш висновок", "коментар", "book_id", "site"))
-    n_ok = n_bad = 0
+    n_ok = n_bad = n_empty = 0
+    free = []
     for row in ws.iter_rows(min_row=2, values_only=True):
-        v = (row[iv] or "").strip()
-        if v.startswith("✓"):
-            n_ok += 1
-        elif v.startswith("✗"):
+        v, note = str(row[iv] or "").strip(), str(row[ic] or "").strip()
+        if not v:
+            n_empty += 1
+            continue
+        a = store.get_any(row[ib], STAGE_PREFIX + row[isite], VERSION, SiteAttempt)
+        if a is None:
+            raise typer.BadParameter(f"no attempt for {row[ib]} on {row[isite]}")
+        pv = PriceVerdict(book_id=a.book_id, site=a.site, verdict=v, comment=note, price=a.price,
+                          currency=a.currency, url=a.url, decided_at=datetime.now(timezone.utc))
+        store.put(a.book_id, VERDICT_PREFIX + a.site, VERDICT_VERSION, pv)
+        if not pv.accepted:
             n_bad += 1
-            _price_exception(store, row[ib], row[isite], f"proof sheet: {v[1:].strip()} {row[ic] or ''}".strip())
-    typer.echo(f"confirmed {n_ok}, rejected {n_bad}; run `wtb offers-report` then `wtb proof build` to refresh")
+            if a.status == "ok":  # already an exception on a repeated import: nothing to do
+                _price_exception(store, a.book_id, a.site, f"proof sheet: {v[1:].strip()} {note}".strip())
+            continue
+        n_ok += 1
+        if v != VERDICTS[0] and v.lower() not in ("accept", "ok", "так", "✓"):
+            free.append(f"  read as accepted: {a.book_id} {a.site}: {v!r}")
+    typer.echo(f"accepted {n_ok}, rejected {n_bad}, no verdict {n_empty}")
+    for x in free:
+        typer.echo(x)
+    typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
 
 
 qa_app = typer.Typer(no_args_is_help=True, help="Quality checks on outputs.")

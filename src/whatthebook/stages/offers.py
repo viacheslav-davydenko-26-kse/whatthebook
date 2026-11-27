@@ -16,7 +16,7 @@ from importlib import import_module
 from pathlib import Path
 
 from ..browser import Browser, PageLoadError
-from ..models import Book, Photo, SiteAttempt
+from ..models import Book, Photo, PriceVerdict, SiteAttempt
 from ..sites.base import (Offer, SiteBlocked, SiteBook, clean_page, edition_compatible, highlight_price,
                           matches_book, page_edition, run_checks)
 from ..store import Store
@@ -29,7 +29,8 @@ STAGE_PREFIX, VERSION = "offers:", 1
 PRICED_STATUSES = ("auto", "auto_flagged", "accepted")
 DEFAULT_SITES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 
-NOTE_EDITION = "видання не підтверджено"  # flagged book: edition is Google's best guess
+NOTE_EDITION = "видання не підтверджено"  # flagged book: edition is Google's best guess, not yet owner-checked
+VERDICT_PREFIX, VERDICT_VERSION = "verdict:", 1  # owner's proof-sheet verdicts, per (book_id, "verdict:<site>")
 NOTE_NO_YEAR = "рік у пропозиції не вказано"
 
 
@@ -189,7 +190,19 @@ def run_book(br: Browser, book: Book, store: Store, sites: list[str], file_stem:
 
 # ---------------------------------------------------------------- report
 
-def book_outcome(book: Book, attempts: list[SiteAttempt], sites: list[str], want: int = 3) -> dict:
+def edition_confirmed(store: Store, attempts: list[SiteAttempt], want: int = 3) -> bool:
+    """The owner accepted every price of the book in the proof sheet (photo next to each shop page), for the
+    offers still in use: that confirms the edition Google chose. A changed offer needs a new verdict."""
+    used = [a for a in attempts if a.status == "ok"][:want]
+    for a in used:
+        v = store.get_any(a.book_id, VERDICT_PREFIX + a.site, VERDICT_VERSION, PriceVerdict)
+        if v is None or not v.accepted or (v.price, v.currency, v.url) != (a.price, a.currency, a.url):
+            return False
+    return bool(used)
+
+
+def book_outcome(book: Book, attempts: list[SiteAttempt], sites: list[str], want: int = 3,
+                 confirmed: bool = False) -> dict:
     ok = [a for a in attempts if a.status == "ok"]
     pending = [a for a in attempts if a.status in ("blocked", "error")]
     tried = {a.site for a in attempts}
@@ -202,14 +215,14 @@ def book_outcome(book: Book, attempts: list[SiteAttempt], sites: list[str], want
     else:
         outcome = "priced_partial"
     notes: list[str] = []
-    if book.status == "auto_flagged":
+    if book.status == "auto_flagged" and not confirmed:
         notes.append(NOTE_EDITION)
     if ok and len(ok) < want and not pending:
         notes.append(f"пропозицій: {len(ok)} з {want}")
     for a in ok:
         notes += [n for n in a.notes if n == NOTE_NO_YEAR and n not in notes]
     return {"book": book, "outcome": outcome, "ok": ok, "pending": pending,
-            "not_needed": [s for s in sites if s not in tried], "notes": notes}
+            "not_needed": [s for s in sites if s not in tried], "notes": notes, "confirmed": confirmed}
 
 
 def cover_summary(ok: list[SiteAttempt]) -> str:
