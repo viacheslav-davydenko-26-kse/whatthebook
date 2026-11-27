@@ -541,6 +541,97 @@ def proof_import(path: Path = PROOF_XLSX):
     typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
 
 
+def _priced_screens(store, cfg) -> list[Path]:
+    """The screenshots the catalogue links to (E-G of every priced book), in catalogue order."""
+    from .stages.index import book_attempts
+    sites, want = _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))
+    return [Path(a.screenshot) for b in _priced_books(store)
+            for _, a, role in book_attempts(store, b, sites, want) if role == "used"]
+
+
+def _consent(store, key: str, question: str) -> bool:
+    """Ask the owner once (CLAUDE.md: first Drive upload, any Drive sharing change); the answer is cached."""
+    from datetime import datetime, timezone
+    from .stages.upload import CONSENT_STAGE
+    got = store.get_json(key, CONSENT_STAGE, 1)
+    if got:
+        typer.echo(f"{key}: approved {got['approved_at']}")
+        return True
+    if not typer.confirm(question, default=False):
+        return False
+    store.put_json(key, CONSENT_STAGE, 1, {"approved_at": datetime.now(timezone.utc).isoformat(), "question": question})
+    return True
+
+
+@app.command()
+def upload(limit: int = typer.Option(0, help="upload only the first N pending screenshots (0 = all)"),
+           share: bool = typer.Option(True, help="give every uploaded file 'anyone with the link can view'"),
+           check: int = typer.Option(5, help="open N random shared links with no Google session afterwards")):
+    """Stage 7: the priced screenshots -> the Drive folder shared with the owner (rclone remote, see
+    config [upload]); each file keyed by sha256, shared by link. Asks before the first upload and before
+    sharing. Live, resumable."""
+    import random
+    from .stages import upload as up
+    cfg, store = _ctx()
+    ucfg = cfg.section("upload")
+    drive = up.Rclone(ucfg.get("remote", "wtb"))
+    files = _priced_screens(store, cfg)
+    missing = [p for p in files if not p.exists()]
+    if missing:
+        raise typer.BadParameter(f"{len(missing)} screenshots missing, e.g. {missing[0]}")
+    todo, done = up.pending(store, files)
+    todo = todo[:limit] if limit else todo
+    log = _run_logger("upload")
+    log(f"{len(files)} priced screenshots: {done} already in Drive, {len(todo)} to upload (rclone remote {drive.path()})")
+    if todo and not _consent(store, "drive-upload", f"Upload {len(todo)} screenshots to the Drive folder shared "
+                             f"with you, subfolder {ucfg.get('folder', '')!r}?"):
+        raise typer.Exit(1)
+    chosen = [p for p, _ in todo]
+    targets = chosen if limit else files
+    if share and (chosen or up.unshared(store, targets)) and not _consent(
+            store, "drive-share", "Give every uploaded screenshot 'anyone with the link can view' "
+                                  "(the shared folder itself is not changed)?"):
+        share = False
+    res = up.upload(store, drive, chosen if limit else files, ucfg.get("folder", "WhatTheBook screenshots {date}"),
+                    share, log)
+    log(f"folder {res.folder!r} ({res.folder_id}): uploaded {len(res.uploaded)}, already there {len(res.adopted)}, "
+        f"cached {res.cached}, shared {len(res.shared)}, problems {len(res.problems)}")
+    for p in res.problems:
+        log(f"  PROBLEM {p}")
+    shared = [d for p in files if (d := up.drive_file(store, p)) and d.shared]
+    for d in random.sample(shared, min(check, len(shared))):
+        perms = up.is_anyone_reader(drive.permissions(res.folder, d.name)) if res.folder else None
+        ok, why = up.check_public(d.web_view_link)
+        log(f"  check {d.name}: {'opens' if ok else 'FAILS'} without sign-in ({why}); "
+            f"anyone-with-link permission: {perms}")
+    if res.problems:
+        raise typer.Exit(1)
+
+
+@app.command()
+def export(out: Path | None = None, local_ok: bool = typer.Option(False, help="allow links to local files")):
+    """Stage 8: output/catalogue.xlsx (Каталог, нема пропозицій, перевірка, винятки, meta), then re-open it and
+    check every price cell: number = visible price, currency format, link to its Drive file. Offline."""
+    from importlib.metadata import version
+    from .stages import export as ex
+    from .stages.upload import FOLDER_ITEM, FOLDER_STAGE, VERSION as UP_VERSION
+    cfg, store = _ctx()
+    out = out or cfg.root / cfg.section("export").get("path", "output/catalogue.xlsx")
+    folder = (store.get_json(FOLDER_ITEM, FOLDER_STAGE, UP_VERSION) or {}).get("name", "")
+    rows = ex.export(store, _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3)), out, folder,
+                     version("whatthebook"))
+    from collections import Counter
+    prices = [p for r in rows for p in r.prices]
+    typer.echo(f"{out}: {dict(Counter(r.sheet for r in rows))}; {len(prices)} prices, "
+               f"{sum(p.on_drive for p in prices)} linked to Drive")
+    problems = ex.check_workbook(out, store, rows, require_drive=not local_ok)
+    typer.echo(f"check: {len(problems)} problems")
+    for p in problems[:40]:
+        typer.echo(f"  {p}")
+    if problems:
+        raise typer.Exit(1)
+
+
 qa_app = typer.Typer(no_args_is_help=True, help="Quality checks on outputs.")
 app.add_typer(qa_app, name="qa")
 

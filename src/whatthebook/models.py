@@ -173,3 +173,21 @@ class PriceVerdict(BaseModel):
     @property
     def accepted(self) -> bool:
         return bool(self.verdict.strip()) and not self.verdict.strip().startswith("✗")
+
+
+class DriveFile(BaseModel):
+    """One screenshot uploaded to Google Drive (stage 7). Cached per (sha256 of the file, "drive"), so a
+    re-run never uploads the same bytes twice and a recaptured screenshot gets its own file."""
+
+    screenshot_sha256: str
+    file_id: str
+    name: str  # file name in Drive
+    remote_path: str  # rclone path, e.g. "wtb:WhatTheBook screenshots 2026-11-27/Foo-AbeBooks-1.jpg"
+    local_path: str = ""  # where the screenshot was when it was uploaded
+    shared: bool = False  # "anyone with the link can view" applied
+    uploaded_at: datetime | None = None
+    shared_at: datetime | None = None
+
+    @property
+    def web_view_link(self) -> str:
+        return f"https://drive.google.com/file/d/{self.file_id}/view"

@@ -190,6 +190,8 @@ screenshot and the raw HTML it was read from.
 ```
 output/
   index.html, README.md   the map (this file)
+  catalogue.xlsx          the deliverable (`wtb export`): Каталог, нема пропозицій, перевірка, винятки, meta;
+                          every price opens its screenshot on Google Drive (`wtb upload`)
   identify/               stages 0-4 (photos -> books)
     books.csv, books.json   one row per book: status, author, title, publisher, year, ISBN, photos
     exceptions.csv          books kept out of pricing (owner)

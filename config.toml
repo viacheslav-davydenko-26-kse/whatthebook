@@ -41,3 +41,12 @@ llm = false  # optional Claude adapter; needs ANTHROPIC_API_KEY and owner approv
 # Sites in priority order; a book stops once `prices_per_book` sites have a qualifying used offer.
 sites = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 prices_per_book = 3
+
+[upload]
+# rclone remote (`rclone config`: type drive, scope drive, root_folder_id = WTB_DRIVE_FOLDER_ID from .env).
+remote = "wtb"
+# Subfolder of the shared folder for the screenshots; created on the first upload, then reused (cached).
+folder = "WhatTheBook screenshots {date}"
+
+[export]
+path = "output/catalogue.xlsx"

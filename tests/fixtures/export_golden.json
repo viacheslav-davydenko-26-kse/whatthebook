@@ -1,0 +1,691 @@
+{
+ "Каталог": {
+  "freeze": "A2",
+  "rows": [
+   [
+    [
+     "Примітка",
+     null,
+     null
+    ],
+    [
+     "Автор, назва",
+     null,
+     null
+    ],
+    [
+     "рік",
+     null,
+     null
+    ],
+    [
+     "кількість",
+     null,
+     null
+    ],
+    [
+     "ціна 1",
+     null,
+     null
+    ],
+    [
+     "ціна 2",
+     null,
+     null
+    ],
+    [
+     "ціна 3",
+     null,
+     null
+    ],
+    [
+     "ціна середня",
+     null,
+     null
+    ],
+    [
+     "валюта",
+     null,
+     null
+    ],
+    [
+     "book_id",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "Elio Vittorini. Conversations in Sicily",
+     null,
+     null
+    ],
+    [
+     2004,
+     null,
+     null
+    ],
+    [
+     1,
+     null,
+     null
+    ],
+    [
+     1.65,
+     "[$$-409]#,##0.00",
+     "https://drive.google.com/file/d/1AbCdEfGhIjK0/view"
+    ],
+    [
+     3.38,
+     "[$$-409]#,##0.00",
+     "https://drive.google.com/file/d/1AbCdEfGhIjK1/view"
+    ],
+    [
+     3.8,
+     "[$£-809]#,##0.00",
+     "https://drive.google.com/file/d/1AbCdEfGhIjK2/view"
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "USD, USD, GBP",
+     null,
+     null
+    ],
+    [
+     "b1",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "видання не підтверджено; пропозицій: 1 з 3; ціну AbeBooks відхилено: інше видання",
+     null,
+     null
+    ],
+    [
+     "G. B. Shaw. The Perfect Wagnerite",
+     null,
+     null
+    ],
+    [
+     2012,
+     null,
+     null
+    ],
+    [
+     1,
+     null,
+     null
+    ],
+    [
+     8.9,
+     "#,##0.00 [$€-x-euro2]",
+     "file://.../W-eBay-1.jpg"
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "EUR",
+     null,
+     null
+    ],
+    [
+     "b2",
+     null,
+     null
+    ]
+   ]
+  ],
+  "widths": {
+   "A": 12.18,
+   "B": 53.82,
+   "C": 14.0,
+   "D": 8.73,
+   "E": 15.45,
+   "F": 13.73,
+   "G": 13.91,
+   "H": 17.45,
+   "I": 11.0,
+   "J": 14.0
+  }
+ },
+ "нема пропозицій": {
+  "freeze": "A2",
+  "rows": [
+   [
+    [
+     "Примітка",
+     null,
+     null
+    ],
+    [
+     "Автор, назва",
+     null,
+     null
+    ],
+    [
+     "рік",
+     null,
+     null
+    ],
+    [
+     "кількість",
+     null,
+     null
+    ],
+    [
+     "ціна 1",
+     null,
+     null
+    ],
+    [
+     "ціна 2",
+     null,
+     null
+    ],
+    [
+     "ціна 3",
+     null,
+     null
+    ],
+    [
+     "ціна середня",
+     null,
+     null
+    ],
+    [
+     "валюта",
+     null,
+     null
+    ],
+    [
+     "book_id",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "вживаних примірників не знайдено",
+     null,
+     null
+    ],
+    [
+     "T. Konwicki. Zorze wieczorne",
+     null,
+     null
+    ],
+    [
+     1991,
+     null,
+     null
+    ],
+    [
+     2,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "b3",
+     null,
+     null
+    ]
+   ]
+  ],
+  "widths": {
+   "A": 12.18,
+   "B": 53.82,
+   "C": 14.0,
+   "D": 8.73,
+   "E": 15.45,
+   "F": 13.73,
+   "G": 13.91,
+   "H": 17.45,
+   "I": 11.0,
+   "J": 14.0
+  }
+ },
+ "перевірка": {
+  "freeze": "A2",
+  "rows": [
+   [
+    [
+     "Примітка",
+     null,
+     null
+    ],
+    [
+     "Автор, назва",
+     null,
+     null
+    ],
+    [
+     "рік",
+     null,
+     null
+    ],
+    [
+     "кількість",
+     null,
+     null
+    ],
+    [
+     "ціна 1",
+     null,
+     null
+    ],
+    [
+     "ціна 2",
+     null,
+     null
+    ],
+    [
+     "ціна 3",
+     null,
+     null
+    ],
+    [
+     "ціна середня",
+     null,
+     null
+    ],
+    [
+     "валюта",
+     null,
+     null
+    ],
+    [
+     "book_id",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "чекає перевірки",
+     null,
+     null
+    ],
+    [
+     "Unknown",
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     1,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "b5",
+     null,
+     null
+    ]
+   ]
+  ],
+  "widths": {
+   "A": 12.18,
+   "B": 53.82,
+   "C": 14.0,
+   "D": 8.73,
+   "E": 15.45,
+   "F": 13.73,
+   "G": 13.91,
+   "H": 17.45,
+   "I": 11.0,
+   "J": 14.0
+  }
+ },
+ "винятки": {
+  "freeze": "A2",
+  "rows": [
+   [
+    [
+     "Примітка",
+     null,
+     null
+    ],
+    [
+     "Автор, назва",
+     null,
+     null
+    ],
+    [
+     "рік",
+     null,
+     null
+    ],
+    [
+     "кількість",
+     null,
+     null
+    ],
+    [
+     "ціна 1",
+     null,
+     null
+    ],
+    [
+     "ціна 2",
+     null,
+     null
+    ],
+    [
+     "ціна 3",
+     null,
+     null
+    ],
+    [
+     "ціна середня",
+     null,
+     null
+    ],
+    [
+     "валюта",
+     null,
+     null
+    ],
+    [
+     "book_id",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "окремий том із комплекту: не оцінювався",
+     null,
+     null
+    ],
+    [
+     "Eduard Mörike. Werke (т. 4–6)",
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     1,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     null,
+     null,
+     null
+    ],
+    [
+     "b4",
+     null,
+     null
+    ]
+   ]
+  ],
+  "widths": {
+   "A": 12.18,
+   "B": 53.82,
+   "C": 14.0,
+   "D": 8.73,
+   "E": 15.45,
+   "F": 13.73,
+   "G": 13.91,
+   "H": 17.45,
+   "I": 11.0,
+   "J": 14.0
+  }
+ },
+ "meta": {
+  "freeze": null,
+  "rows": [
+   [
+    [
+     "Каталог книг",
+     null,
+     null
+    ],
+    [
+     "WhatTheBook",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "версія",
+     null,
+     null
+    ],
+    [
+     "test",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "Каталог",
+     null,
+     null
+    ],
+    [
+     "книг з ціною: 2",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "нема пропозицій",
+     null,
+     null
+    ],
+    [
+     "книг без жодного вживаного примірника на сайтах: 1",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "перевірка",
+     null,
+     null
+    ],
+    [
+     "книг, що чекають рішення людини: 1",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "винятки",
+     null,
+     null
+    ],
+    [
+     "книг, що не оцінювались (комплекти, журнали, окремі томи): 1",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "цін",
+     null,
+     null
+    ],
+    [
+     "4 (USD 2, GBP 1, EUR 1)",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "посилання",
+     null,
+     null
+    ],
+    [
+     "УВАГА: 1 з 4 цін ще ведуть на локальні файли (file://), не на Google Drive: скриншоти ще не завантажено (`wtb upload`)",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "ціни",
+     null,
+     null
+    ],
+    [
+     "Лише вживані примірники (без Kindle, e-book, аудіо). Число в клітинці = ціна, видима на скриншоті, у валюті сайту, без доставки.",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "ціна середня",
+     null,
+     null
+    ],
+    [
+     "Не рахується програмою (колонка H порожня). Колонка «валюта» показує валюти цін 1–3. Якщо валюта одна: =AVERAGE(E2:G2). Якщо різні — спершу перевести в одну валюту.",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "Примітки",
+     null,
+     null
+    ],
+    [
+     "«видання не підтверджено»: видання визначене автоматично, не перевірене власником; «пропозицій: N з 3»: знайдено менше трьох сайтів з вживаним примірником; «рік у пропозиції не вказано»: продавець не вказав рік; «ціну … відхилено»: ціну знайдено, але перевірка показала інше видання чи іншу книгу, тому цієї ціни в рядку немає.",
+     null,
+     null
+    ]
+   ],
+   [
+    [
+     "book_id",
+     null,
+     null
+    ],
+    [
+     "Колонка J: ідентифікатор книги в робочій базі (work/state.db, output/index.html).",
+     null,
+     null
+    ]
+   ]
+  ],
+  "widths": {
+   "A": 34.0,
+   "B": 110.0
+  }
+ }
+}
