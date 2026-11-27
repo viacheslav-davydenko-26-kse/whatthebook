@@ -338,9 +338,13 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
 def offers_exception(book_id: str, site: str, reason: str = typer.Option(..., help="why the price is rejected")):
     """Reject one captured price after the visual audit (e.g. wrong edition): it is never priced or retried,
     and it is listed in output/offers/exceptions.csv. The screenshot moves to rejected/ for the record."""
+    cfg, store = _ctx()
+    _price_exception(store, book_id, site, reason)
+
+
+def _price_exception(store, book_id: str, site: str, reason: str) -> None:
     from .models import SiteAttempt
     from .stages.offers import STAGE_PREFIX, VERSION
-    cfg, store = _ctx()
     a = store.get_any(book_id, STAGE_PREFIX + site, VERSION, SiteAttempt)
     if a is None or a.status != "ok":
         raise typer.BadParameter(f"no ok attempt for {book_id} on {site}")
@@ -462,6 +466,57 @@ def index():
     from .stages.index import write_index
     cfg, store = _ctx()
     typer.echo(write_index(cfg, store, _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))))
+
+
+proof_app = typer.Typer(no_args_is_help=True, help="Proof sheet: every price -> its screenshot -> same book, same price.")
+app.add_typer(proof_app, name="proof")
+PROOF_XLSX = OFFERS_OUT / "proof.xlsx"
+
+
+@proof_app.command("build")
+def proof_build():
+    """Check every priced screenshot offline (outline in the pixels, OCR of the price and title, link and file
+    name) and write output/offers/proof.xlsx; then read the workbook back and follow every price link."""
+    from .stages.offers import book_outcome
+    from .stages.proof import collect, readback, run_proofs, write_workbook
+    from .stages.index import book_attempts
+    cfg, store = _ctx()
+    sites, want = _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))
+    books = _priced_books(store)
+    rows = collect(store, books, sites, want)
+    run_proofs(store, rows, log=typer.echo)
+    notes = {}
+    for b in books:
+        atts = [a for _, a, _ in book_attempts(store, b, sites, want) if a is not None]
+        notes[b.id] = "; ".join(book_outcome(b, atts, sites, want)["notes"])
+    write_workbook(store, books, rows, books, PROOF_XLSX, notes)
+    problems = readback(PROOF_XLSX, store, rows)
+    bad = [r for r in rows if r.issues]
+    typer.echo(f"{PROOF_XLSX}: {len(rows)} prices; links followed back from the workbook: "
+               f"{len(rows) - len(problems)} ok, {len(problems)} wrong; rows needing a human look: {len(bad)}")
+    for p in problems:
+        typer.echo(f"  LINK {p}")
+    for r in bad:
+        typer.echo(f"  CHECK {r.n}. {r.book.title[:50]} · {r.a.site} · ціна {r.col}: {'; '.join(r.issues)}")
+
+
+@proof_app.command("import")
+def proof_import(path: Path = PROOF_XLSX):
+    """Read `Ваш висновок` from proof.xlsx: every "✗ ..." verdict becomes a price exception (never priced)."""
+    from openpyxl import load_workbook
+    cfg, store = _ctx()
+    ws = load_workbook(path)["Перевірка цін"]
+    head = [c.value for c in ws[1]]
+    iv, ic, ib, isite = (head.index(k) for k in ("Ваш висновок", "коментар", "book_id", "site"))
+    n_ok = n_bad = 0
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        v = (row[iv] or "").strip()
+        if v.startswith("✓"):
+            n_ok += 1
+        elif v.startswith("✗"):
+            n_bad += 1
+            _price_exception(store, row[ib], row[isite], f"proof sheet: {v[1:].strip()} {row[ic] or ''}".strip())
+    typer.echo(f"confirmed {n_ok}, rejected {n_bad}; run `wtb offers-report` then `wtb proof build` to refresh")
 
 
 qa_app = typer.Typer(no_args_is_help=True, help="Quality checks on outputs.")

@@ -14,6 +14,7 @@ uv run wtb offers [--book ID]    # stages 5-6: prices + screenshots, one browser
 uv run wtb offers-report         # rebuild output/offers reports + output/index.html offline
 uv run wtb offers-exception ID SITE --reason ...  # reject an audited price
 uv run wtb index                 # output/index.html: book -> photo -> attempts -> screenshots -> raw pages
+uv run wtb proof build|import    # proof.xlsx: every price link -> its screenshot, OCR-checked; owner verdicts
 uv run wtb qa sample             # contact sheets of random screenshots (output/offers/qa/)
 uv run wtb eval identify         # accuracy against tests/groundtruth.yaml
 uv run wtb --offline ...         # replay from cache, no browser

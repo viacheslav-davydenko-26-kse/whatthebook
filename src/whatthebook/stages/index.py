@@ -196,6 +196,7 @@ output/
     books.csv               one row per book: price1..3 (site), screenshot names, cover check, notes
     attempts.csv            one row per (book, site): status, price, visible price, url, screenshot, checks
     exceptions.csv          prices rejected by the visual audit
+    proof.xlsx, proof/      `wtb proof build`: every price -> its screenshot, OCR-checked, with owner verdicts
     summary.json
     screens/                exactly the priced screenshots: <Title>-<Site>-<price column>.jpg
     rejected/               captures that failed a check, error pages, audit exceptions (never priced)
