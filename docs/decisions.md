@@ -34,7 +34,7 @@
 
 | Topic | Decision |
 |---|---|
-| Exceptions | Books the owner can't settle from the photos are **exceptions**: kept out of pricing and stored for research by hand or for more photos later. Status `exception`, review action `exception`; listed in `output/m3/exceptions.csv` and, at export (M5), on their own sheet `винятки`. |
+| Exceptions | Books the owner can't settle from the photos are **exceptions**: kept out of pricing and stored for research by hand or for more photos later. Status `exception`, review action `exception`; listed in `output/identify/exceptions.csv` and, at export (M5), on their own sheet `винятки`. |
 | M3 review queue | Jameson vol. 2: accept. Carsten: accept, after "better research": the owner confirmed that ISBN 9780520020849 (University of California Press 1972) is right and asked for the pipeline to find it, not for a hand override. Bucknell Review 1970 (journal issue), Hoffmann *Werke* (set), Heine *Sämtliche Werke* (set) and the stray Mörike volume: exceptions. |
 | Review actions | Only `accept`, `override`, `reject`, `add` and `exception` are read; free text in `action` is an error (the owner's free-text answers were mapped after asking, with the original words kept in `note`). |
 
@@ -42,7 +42,7 @@
 
 | Topic | Decision |
 |---|---|
-| Wrong-edition prices found by the visual audit | Moved to **price exceptions** (`wtb offers-exception`, `output/m4/exceptions.csv`): not priced, not retried, screenshot kept for the record. 2 in M4. |
+| Wrong-edition prices found by the visual audit | Moved to **price exceptions** (`wtb offers-exception`, `output/offers/exceptions.csv`): not priced, not retried, screenshot kept for the record. 2 in M4. |
 | Re-runs | Books with no price are not re-run for M4; the milestone closes with what was found. |
 | amazon.co.uk | Out of scope: the Amazon storefront stays amazon.com (2026-11-26). |
 | Speed | Each site runs in its own browser in parallel; per-domain pacing unchanged. Lowering the pacing itself is pending the owner's approval. |

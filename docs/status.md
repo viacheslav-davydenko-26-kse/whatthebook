@@ -16,15 +16,17 @@ Update this file at the end of every work session and milestone. A new session s
 
 Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md).
 
+**Where results are:** open `output/index.html` (one card per book: photo → identification → each site's attempt → price, screenshot, raw pages); `output/README.md` maps the folders. Live-run logs: `output/logs/`. Layout: [architecture.md](architecture.md#files-on-disk).
+
 ## Open items for the owner
 - Approve the M2 pass bar in [roadmap.md](roadmap.md).
 - Optional: free GOOGLE_BOOKS_API_KEY (needs a Google Cloud project; the same project is needed for Drive at M5).
 - Optional: Open Library contact email in `config.toml`.
 - Photos #48 and #60: which edition is physically owned is unknown (not scored).
-- Exceptions (not priced, research by hand or add photos later): `output/m3/exceptions.csv` (4 books).
-- Price exceptions from the M4 audit (wrong edition, not priced): `output/m4/exceptions.csv` (2 prices).
+- Exceptions (not priced, research by hand or add photos later): `output/identify/exceptions.csv` (4 books).
+- Price exceptions from the M4 audit (wrong edition, not priced): `output/offers/exceptions.csv` (2 prices).
 - Optional: approve lower shop pacing (4–7 s instead of 8–15 s) for faster runs; 0 captchas so far.
 - Decide whether listings that state no edition (note "рік у пропозиції не вказано") stay accepted.
 
 ## Next step
-M5: Drive upload + export. Needs a Google Cloud project and OAuth client (owner has none yet); ask before the first upload and before sharing. The workbook takes prices from `output/m4/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes.
+M5: Drive upload + export. Needs a Google Cloud project and OAuth client (owner has none yet); ask before the first upload and before sharing. The workbook takes prices from `output/offers/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes.

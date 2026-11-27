@@ -71,3 +71,10 @@ class Store:
         cur = self.db.execute("DELETE FROM results WHERE stage=?", (stage,))
         self.db.commit()
         return cur.rowcount
+
+    def iter_stage_prefix(self, prefix: str, version: int, model: type[M]):
+        """(item_id, stage, obj) for every row whose stage starts with `prefix`, whatever its status."""
+        rows = self.db.execute("SELECT item_id, stage, data FROM results WHERE stage LIKE ? AND version=?",
+                               (prefix + "%", version)).fetchall()
+        for item_id, stage, data in rows:
+            yield item_id, stage, model.model_validate_json(data)

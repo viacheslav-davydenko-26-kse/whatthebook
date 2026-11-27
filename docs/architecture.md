@@ -31,7 +31,7 @@ Data models are in [data-model.md](data-model.md).
 
 ## Browser
 
-- **Session:** one visible Chromium, driven by SeleniumBase UC/CDP mode with a persistent profile in `.browser-profile/` (git-ignored). Runs are sequential, with no parallel tabs per domain.
+- **Session:** one visible Chromium, driven by SeleniumBase UC/CDP mode with a persistent profile in `.browser-profile/` (git-ignored). One browser per domain: identification is sequential; offers run one browser (own profile copy) per site in parallel, never two tabs on one domain.
 - **Pacing:** a per-domain minimum interval with random jitter (Google 25–45 s, shops 8–15 s) and a per-session cap per domain, all in `config.toml`.
 - **Blocks:** each site module provides DOM signatures for captcha or block pages. When one is detected:
   - **Attended mode (default):** beep, print a prompt and wait for the user to solve it in the window, then re-check.
@@ -47,7 +47,7 @@ src/whatthebook/
   config.py        loads config.toml + .env
   store.py         SQLite cache: get/put by (item, stage, version), status queries
   browser.py       SeleniumBase session, per-domain pacing, captcha pause
-  cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval identify`, `wtb review import`
+  cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval identify`, `wtb review import`, `wtb index`
   stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export
   sites/           abebooks, amazon, ebay, worldofbooks, thriftbooks
                    (search URL, result parser, cleaner, element locators, block signatures)
@@ -56,6 +56,26 @@ src/whatthebook/
 ```
 
 Stages are plain functions over models plus the store, which is what keeps them reusable outside the CLI.
+
+## Files on disk
+
+```
+work/                         cache (git-ignored); the source of truth for every run
+  state.db                      every stage result, keyed by (item_id, stage)
+  norm/<photo_id>.jpg           normalised photos (photo_id = sha256 of the file, 12 hex)
+  raw/lens/<photo_id>_en_all.*  Google Lens page per photo (html, png, txt)
+  raw/biblio/                   Open Library / Google Books responses
+  raw/offers/<book_id>/         <site>_search.html, <site>_item.html (<site>_error.html on failure)
+  review.xlsx                   human review queue
+output/                       generated reports (git-ignored), rebuilt from work/state.db
+  index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots
+  identify/                     books.csv/json, exceptions.csv, summary.json, eval/, qa/
+  offers/                       attempts.csv, books.csv, exceptions.csv, summary.json,
+                                screens/ (priced only), rejected/, unused/, qa/
+  logs/                         <command>.log, appended per live run with a header line
+  spikes/                       M1-M2 spike outputs
+```
+`wtb index` (also run by `wtb offers` and `wtb offers-report`) writes `output/index.html` and `output/README.md`.
 
 ## Configuration and secrets
 

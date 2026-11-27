@@ -70,9 +70,11 @@ def attempt_site(br: Browser, site_name: str, book: Book, file_stem: str, slot: 
     a = SiteAttempt(book_id=book.id, site=site_name, pinned_isbn=book.isbn,
                     attempted_at=datetime.now(timezone.utc))
     t0, c0 = time.monotonic(), br.captchas
+    raw = dirs["raw"] / book.id  # work/raw/offers/<book_id>/<site>_search.html, _item.html, _error.html
+    raw.mkdir(parents=True, exist_ok=True)
     try:
         offers = site.find_offers(br, sb)
-        (dirs["raw"] / f"{book.id}_{site_name}_search.html").write_text(br.cdp.get_page_source() or "")
+        (raw / f"{site_name}_search.html").write_text(br.cdp.get_page_source() or "")
         a.offers_seen = len(offers)
         good: list[Offer] = []
         for o in offers:
@@ -100,11 +102,11 @@ def attempt_site(br: Browser, site_name: str, book: Book, file_stem: str, slot: 
                 time.sleep(0.3)
             rect = json.loads(br.js(COVER_RECT_JS) or "null")
             name = f"{file_stem}-{site.NAME.replace(' ', '')}-{slot}.jpg"
-            path = (dirs["screens"] if checks.ok else dirs["failed"]) / name
+            path = (dirs["screens"] if checks.ok else dirs["rejected"]) / name
             if not checks.ok:
                 path = path.with_name(f"{path.stem}_{len(a.failed_screenshots) + 1}.jpg")
             save_jpeg(br, path)
-            (dirs["raw"] / f"{book.id}_{site_name}_item.html").write_text(br.cdp.get_page_source() or "")
+            (raw / f"{site_name}_item.html").write_text(br.cdp.get_page_source() or "")
             if checks.ok:
                 a.status = "ok"
                 a.price, a.currency, a.condition, a.url = f"{offer.price:.2f}", offer.currency, offer.condition, offer.url
@@ -135,10 +137,10 @@ def attempt_site(br: Browser, site_name: str, book: Book, file_stem: str, slot: 
     finally:
         if a.status in ("error", "blocked"):  # keep what the page looked like, for diagnosis
             try:
-                shot = dirs["failed"] / f"{file_stem}-{site.NAME.replace(' ', '')}-{a.status}.jpg"
+                shot = dirs["rejected"] / f"{file_stem}-{site.NAME.replace(' ', '')}-{a.status}.jpg"
                 save_jpeg(br, shot)
                 a.failed_screenshots.append(str(shot))
-                (dirs["raw"] / f"{book.id}_{site_name}_{a.status}.html").write_text(br.cdp.get_page_source() or "")
+                (raw / f"{site_name}_{a.status}.html").write_text(br.cdp.get_page_source() or "")
             except Exception:  # noqa: BLE001
                 pass
         a.captchas = br.captchas - c0

@@ -1,6 +1,6 @@
 # WhatTheBook
 
-WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
+WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Outputs: `output/identify/`, `output/offers/`, `output/logs/`, and `output/index.html` + `README.md` (the map of what is where). Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
 
 ## Commands
 ```bash
@@ -11,8 +11,10 @@ uv run wtb run <photos_dir>      # full pipeline, resumable
 uv run wtb <stage> [--redo]      # one stage: ingest|lens|candidates|resolve|review|offers|capture|upload|export
 uv run wtb review export|import  # human review queue (work/review.xlsx)
 uv run wtb offers [--book ID]    # stages 5-6: prices + screenshots, one browser per site in parallel (live, resumable)
-uv run wtb offers-report         # rebuild output/m4 reports offline; offers-exception rejects an audited price
-uv run wtb qa sample             # contact sheets of random screenshots (output/qa/)
+uv run wtb offers-report         # rebuild output/offers reports + output/index.html offline
+uv run wtb offers-exception ID SITE --reason ...  # reject an audited price
+uv run wtb index                 # output/index.html: book -> photo -> attempts -> screenshots -> raw pages
+uv run wtb qa sample             # contact sheets of random screenshots (output/offers/qa/)
 uv run wtb eval identify         # accuracy against tests/groundtruth.yaml
 uv run wtb --offline ...         # replay from cache, no browser
 ```

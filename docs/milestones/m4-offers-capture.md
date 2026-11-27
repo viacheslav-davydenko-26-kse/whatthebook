@@ -17,8 +17,8 @@
 
 **No offers (7):** 4 Polish Alfa editions (1988–1991), *Romanian Short Stories* (OUP 1971), *Enciclopedia istoriografiei românești* and Grabert's *Deutsche Literaturgeschichte*. Not re-run (owner, 2026-11-27).
 
-## Price exceptions (`output/m4/exceptions.csv`, owner 2026-11-27)
-Two captured prices failed the visual audit as wrong editions. They are kept out of the prices, listed with their screenshot (moved to `failed/`), and never retried (`wtb offers-exception`):
+## Price exceptions (`output/offers/exceptions.csv`, owner 2026-11-27)
+Two captured prices failed the visual audit as wrong editions. They are kept out of the prices, listed with their screenshot (moved to `rejected/`), and never retried (`wtb offers-exception`):
 - *The Perfect Wagnerite*, AbeBooks US$ 7.00: Brentano's 1911 copy; the row says Digireads 2012.
 - *The Struggle for Mastery in Europe*, eBay GBP 5.00: a later paperback; the row is the certain Clarendon 1954 edition.
 
@@ -45,8 +45,8 @@ The sequential mode spent about 106 min in site attempts (eBay 44 min, AbeBooks 
 - What remains is mostly the pacing floor: two page loads per attempt at 8–15 s each. Lowering it needs the owner's approval (CLAUDE.md).
 
 ## Files
-- `output/m4/screens/` (161 passing screenshots), `output/m4/failed/` (failed, superseded and exception captures; never priced)
-- `output/m4/attempts.csv`, `books.csv`, `exceptions.csv`, `summary.json`; raw search and item HTML in `work/raw/offers/`; logs `output/m4-run*.log`
+- `output/offers/screens/` (161 passing screenshots), `output/offers/rejected/` (failed checks and the 2 exceptions), `output/offers/unused/` (captures from a 4th/5th site that was not needed); never priced. `output/index.html` links every book to its photo, attempts, screenshots and raw pages
+- `output/offers/attempts.csv`, `books.csv`, `exceptions.csv`, `summary.json`; raw search and item HTML in `work/raw/offers/<book_id>/`; the 8 runs compacted into `output/logs/offers.log`
 
 ## Open issues carried forward
 - Listings that state no edition are still accepted with a note (the 2 exceptions came from these); M5 export shows the note.

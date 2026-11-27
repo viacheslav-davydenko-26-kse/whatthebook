@@ -182,3 +182,23 @@ def test_ebay_condition_ignores_title():
     assert card_condition(f"{title}\nOpens in a new window or tab\nPre-Owned\n$7.48", title) == "Pre-Owned"
     assert card_condition("New South\nBrand New · Paperback\n$3.00", "New South") == "Brand New"
     assert card_condition("The New World of the Gothic Fox\nPre-Owned · Hardcover", "The New World of the Gothic Fox") == "Pre-Owned"
+
+
+def test_index_links_book_to_attempts(tmp_path):
+    """index.html: used / not-needed roles follow the report's priority order, and files are linked."""
+    from types import SimpleNamespace
+    from whatthebook.stages.index import book_attempts, write_index
+    store = Store(tmp_path / "work" / "s.db")
+    shot = tmp_path / "output" / "offers" / "screens" / "T-AbeBooks-1.jpg"
+    shot.parent.mkdir(parents=True)
+    shot.write_bytes(b"jpg")
+    book = Book(id="b1", photo_ids=[], title="T", author="A", status="auto")
+    store.put_json("_all", "books", 1, [book.model_dump(mode="json")])
+    for s, status in [("abebooks", "ok"), ("amazon", "none"), ("ebay", "ok"), ("worldofbooks", "ok"), ("thriftbooks", "ok")]:
+        store.put("b1", "offers:" + s, st.VERSION, _att(s, status, price="1.00", screenshot=str(shot)), status=status)
+    roles = [r for _, _, r in book_attempts(store, book, st.DEFAULT_SITES, 3)]
+    assert roles == ["used", "none", "used", "used", "unused"]
+    cfg = SimpleNamespace(root=tmp_path, output_dir=tmp_path / "output", work_dir=tmp_path / "work")
+    page = write_index(cfg, store, st.DEFAULT_SITES, 3).read_text()
+    assert "offers/screens/T-AbeBooks-1.jpg" in page and "ok · not needed" in page
+    assert (tmp_path / "output" / "README.md").exists()

@@ -49,7 +49,7 @@ For each kept offer:
 - **The visible price is the source of truth.** `Screenshot.visible_price` is read from the DOM at capture time and is what export writes, so the cell always equals the screenshot.
 
 ### QA
-`wtb qa sample` builds a contact sheet of random screenshots in `output/qa/` for a quick human look.
+`wtb qa sample` builds a contact sheet of random screenshots in `output/offers/qa/` for a quick human look.
 
 ## Fewer than 3 offers
 - **1–2 offers:** fill those cells, leave the others empty, and note "пропозицій: N з 3".
@@ -58,13 +58,13 @@ For each kept offer:
 
 ## Implementation (M4, `stages/offers.py`)
 - **One live command for stages 5 and 6:** `wtb offers` searches a site and captures its offer before moving to the next site, because the capture needs the page the search just opened. `wtb offers-report` rebuilds the reports offline.
-- **Cache:** one `SiteAttempt` per book × site under `offers:<site>`. `ok` and `none` are final; `blocked` (captcha not cleared) and `error` (page load failure, Amazon panel not opening, any exception) are retried on the next run and never count as "no offers". A screenshot and the HTML of the page are kept for every `error`/`blocked` attempt in `output/m4/failed/`.
+- **Cache:** one `SiteAttempt` per book × site under `offers:<site>`. `ok` and `none` are final; `blocked` (captcha not cleared) and `error` (page load failure, Amazon panel not opening, any exception) are retried on the next run and never count as "no offers". A screenshot of every `error`/`blocked` attempt is kept in `output/offers/rejected/`, its page in `work/raw/offers/<book_id>/<site>_error.html`.
 - **Edition pinning:** a book with an ISBN is searched by that ISBN on every site (the offers are that edition; `edition_ok` also requires the ISBN on the item page). A book without an ISBN is searched by title + author; listings and item pages are then checked against the book's publisher (and year when certain) using the details the page states (`page_edition`). Volume numbers must agree for one volume of a set, and an AbeBooks listing in another language is rejected.
 - **Flagged books (`auto_flagged`):** the ISBN is Google's best guess, so the row keeps the note "видання не підтверджено". A **cover check** gives evidence: the cover image on the screenshotted page is cropped from our own screenshot and matched against the owner's photo (ORB + RANSAC, `stages/cover.py`). Unrelated pairs gave ≤ 8 inliers in calibration and same-cover pairs 15+, so ≥ 15 is reported as "match". It is recorded per attempt (`cover_inliers`) and summarised per book, **not** used as a gate: title-page photos and worn covers match poorly.
 - **Slots:** files are `<Title_Slug>-<Site>-<slot>.jpg`; the report renames a file when a retried site changes its final column.
-- **Outputs:** `output/m4/screens/` (passing screenshots only), `output/m4/failed/` (audit trail, never priced), `attempts.csv` (every book × site, incl. `not_needed` once 3 sites are ok), `books.csv` (per book: outcome `priced` / `priced_partial` / `no_offers` / `pending_retry`, prices, cover summary, Ukrainian notes), `summary.json`.
-- `wtb qa sample [--n 24] [--seed N]` writes contact sheets to `output/qa/`.
+- **Outputs:** `output/offers/screens/` (exactly the priced screenshots), `output/offers/rejected/` (failed checks, errors, audit exceptions; never priced), `output/offers/unused/` (ok captures from a 4th/5th site not needed; never priced), raw pages `work/raw/offers/<book_id>/<site>_{search,item}.html`, log `output/logs/offers.log` (appended per run), `output/index.html` (every book linked to its photo, attempts, screenshots and raw pages), `attempts.csv` (every book × site, incl. `not_needed` once 3 sites are ok), `books.csv` (per book: outcome `priced` / `priced_partial` / `no_offers` / `pending_retry`, prices, cover summary, Ukrainian notes), `summary.json`.
+- `wtb qa sample [--n 24] [--seed N]` writes contact sheets to `output/offers/qa/`.
 - **Parallel mode (default):** one browser per site, each in its own process with its own profile copy (`.browser-profile-<site>`, made once from `.browser-profile` without caches). A site starts for a book only while fewer than 3 earlier sites are ok or running, so the kept prices equal the sequential order. `--sequential` runs one browser. A crashed worker stops only its site; its books stay pending.
-- **Price exceptions:** `wtb offers-exception <book_id> <site> --reason …` rejects a captured price after the visual audit (status `exception`); listed in `output/m4/exceptions.csv`.
+- **Price exceptions:** `wtb offers-exception <book_id> <site> --reason …` rejects a captured price after the visual audit (status `exception`); listed in `output/offers/exceptions.csv`.
 - **eBay:** the condition comes from the card's condition line, never from the title; sellers abroad are recorded in their own currency (not the "Approximately US $" line); "also viewed" strips are hidden.
 - **Amazon:** the pinned (featured) offer is read along with the list; "no used offer" only when Amazon marks the loaded list as empty (`aod-zero-offer-class`).

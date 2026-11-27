@@ -68,10 +68,10 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - The editable (yellow) columns are `action` (accept / override / reject, a dropdown) and the override fields: `author`, `title`, `language`, `publisher`, `year`, `year_certain`, `volumes`, `quantity`, `isbn`, `note`. A blank override keeps the proposed value; `override` with no field filled is an error.
 - A year typed in by the reviewer counts as certain (`year_certain = true`, read from the book in hand) unless `year_certain` is set to false.
 - `add` creates a book the pipeline missed (e.g. a stray volume on a spine photo): leave `book_id` blank and fill in `photos` (file names), `author`, `title` and any other fields; it becomes an `accepted` book.
-- `exception` keeps a book out of pricing for research by hand or more photos later (owner, 2026-11-26); on a row without `book_id` (with `photos`, `author`, `title`) it adds a missed book as an exception. Exceptions are listed in `output/m3/exceptions.csv`. Any other text in `action` is an error.
+- `exception` keeps a book out of pricing for research by hand or more photos later (owner, 2026-11-26); on a row without `book_id` (with `photos`, `author`, `title`) it adds a missed book as an exception. Exceptions are listed in `output/identify/exceptions.csv`. Any other text in `action` is an error.
 - `wtb review import` reads the decisions back into the cache (stage `review`, keyed by book id); every later `resolve` applies them, so books become `accepted` or `rejected`. Rows left blank stay pending. Nothing in `pending_review` reaches the offers stage.
 - A photo whose Lens search failed or was blocked is never dropped: it becomes its own `pending_review` book with the Lens error as the reason.
-- `wtb resolve <photos_dir>` writes `output/m3/books.csv`, `books.json` and `summary.json` (status counts, photos covered). `wtb run <photos_dir>` chains ingest → lens → resolve → review export.
+- `wtb resolve <photos_dir>` writes `output/identify/books.csv`, `books.json` and `summary.json` (status counts, photos covered). `wtb run <photos_dir>` chains ingest → lens → resolve → review export.
 
 ## Optional: Claude adapter (off)
 `llm/claude.py` would send the normalised photo plus the Lens titles to `claude-opus-5-5`, asking for structured output (author, title, language, publisher, year visible?, volumes). Cost is about $0.02 per photo, or about half that with the Batch API. It is enabled only by `identify.llm = true` in config, with `ANTHROPIC_API_KEY` set and the owner's approval.

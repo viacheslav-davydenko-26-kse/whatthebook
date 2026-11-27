@@ -14,6 +14,25 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
+# Output layout (see output/README.md, written by `wtb index`):
+IDENTIFY_OUT = Path("output/identify")  # stages 0-4: books.csv / books.json / exceptions.csv / summary.json
+OFFERS_OUT = Path("output/offers")      # stages 5-6: attempts/books/exceptions csv, screens/, rejected/, unused/
+LOGS_OUT = Path("output/logs")          # one log per live command, appended run after run
+
+
+def _run_logger(name: str):
+    """Echo to the terminal and append to output/logs/<name>.log, with a header per run."""
+    import sys
+    from datetime import datetime
+    LOGS_OUT.mkdir(parents=True, exist_ok=True)
+    f = (LOGS_OUT / f"{name}.log").open("a", buffering=1)
+    f.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} wtb {' '.join(sys.argv[1:])}\n")
+
+    def log(msg: str) -> None:
+        typer.echo(msg)
+        f.write(f"{datetime.now():%H:%M:%S} {msg}\n")
+    return log
+
 
 def _ctx():
     cfg = config_mod.load()
@@ -56,10 +75,11 @@ def lens(src: Path, groundtruth: Path | None = typer.Option(None), redo: bool = 
         query = cfg.section("identify").get("lens_query", "")
         variant = "en" if query else ""
     photos = run_ingest(_photo_paths(src, _gt_names(groundtruth) if groundtruth else None), cfg, store)
+    log = _run_logger("lens")
     with open_browser(cfg) as br:
         for i, p in enumerate(photos, 1):
             r = run_lens(p, br, cfg, store, redo=redo, variant=variant, query_text=query)
-            typer.echo(f"[{i}/{len(photos)}] {p.name}: {r.status} {r.seconds}s "
+            log(f"[{i}/{len(photos)}] {p.name}: {r.status} {r.seconds}s "
                        f"matches={len(r.matches)} isbns={len(r.isbns)} captchas={r.captchas} "
                        f"ai={'yes' if r.ai_overview else 'no'} {r.error}", )
 
@@ -195,7 +215,7 @@ def _write_books_report(pairs, out: Path) -> dict:
 
 
 @app.command()
-def resolve(src: Path, offline: bool = False, out: Path = Path("output/m3")):
+def resolve(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
     """Stages 2-3 for every photo: candidates + resolve (+ cached review decisions); writes books.csv."""
     import json
     cfg, store, pairs, missing = _resolve_all_photos(src, offline)
@@ -232,11 +252,11 @@ def review_import(path: Path | None = None, src: Path = Path(".local/assets/book
     _, _, pairs, _ = _resolve_all_photos(src, True)
     from collections import Counter
     typer.echo(f"statuses now: {dict(Counter(b.status for b, _ in pairs))}")
-    _write_books_report(pairs, Path("output/m3"))
+    _write_books_report(pairs, IDENTIFY_OUT)
 
 
 @app.command()
-def run(src: Path, offline: bool = False, out: Path = Path("output/m3")):
+def run(src: Path, offline: bool = False, out: Path = IDENTIFY_OUT):
     """Full pipeline so far (M3): ingest -> lens -> candidates -> resolve -> review export. Resumable."""
     import json
     from .stages.ingest import ingest as run_ingest
@@ -269,7 +289,7 @@ def _priced_books(store) -> list:
 
 
 def _offer_dirs(cfg, out: Path) -> dict:
-    dirs = {"screens": out / "screens", "failed": out / "failed", "raw": cfg.work_dir / "raw" / "offers"}
+    dirs = {"screens": out / "screens", "rejected": out / "rejected", "raw": cfg.work_dir / "raw" / "offers"}
     for d in dirs.values():
         d.mkdir(parents=True, exist_ok=True)
     return dirs
@@ -286,7 +306,7 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
            redo: bool = typer.Option(False, help="ignore cached ok/none attempts"),
            limit: int = typer.Option(0, help="only the first N books (0 = all)"),
            sequential: bool = typer.Option(False, help="one browser, one site at a time (the M2-M4 mode)"),
-           out: Path = Path("output/m4")):
+           out: Path = OFFERS_OUT):
     """Stages 5-6: cheapest used offer per site (3 sites per book) with a checked screenshot. Live,
     resumable: ok/none attempts are cached; blocked/error ones are retried on the next run.
     By default each site runs in its own browser in parallel (per-site pacing unchanged)."""
@@ -301,23 +321,23 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
     site_list = _sites(cfg, sites)
     want = int(cfg.section("offers").get("prices_per_book", 3))
     dirs = _offer_dirs(cfg, out)
+    log = _run_logger("offers")
     if not sequential:
         from .stages.parallel import run_parallel
-        run_parallel(books, store, site_list, slugs, dirs, cfg.browser_profile, redo=redo, want=want,
-                     log=lambda m: typer.echo(m))
-        _offers_report(cfg, store, site_list, want, out)
-        return
-    with open_browser(cfg) as br:
-        for i, b in enumerate(books, 1):
-            typer.echo(f"[{i}/{len(books)}] {b.id} {b.author} · {b.title[:60]} · ISBN {b.isbn or '-'}", )
-            run_book(br, b, store, site_list, slugs[b.id], dirs, redo=redo, want=want, log=typer.echo)
-    _offers_report(cfg, store, site_list, want, out)
+        run_parallel(books, store, site_list, slugs, dirs, cfg.browser_profile, redo=redo, want=want, log=log)
+    else:
+        with open_browser(cfg) as br:
+            for i, b in enumerate(books, 1):
+                log(f"[{i}/{len(books)}] {b.id} {b.author} · {b.title[:60]} · ISBN {b.isbn or '-'}")
+                run_book(br, b, store, site_list, slugs[b.id], dirs, redo=redo, want=want, log=log)
+    s = _offers_report(cfg, store, site_list, want, out)
+    log(f"summary: {s['outcomes']} prices={s['prices_filled']} attempts={s['attempts']}")
 
 
 @app.command("offers-exception")
 def offers_exception(book_id: str, site: str, reason: str = typer.Option(..., help="why the price is rejected")):
     """Reject one captured price after the visual audit (e.g. wrong edition): it is never priced or retried,
-    and it is listed in output/m4/exceptions.csv. The screenshot is kept in failed/ for the record."""
+    and it is listed in output/offers/exceptions.csv. The screenshot moves to rejected/ for the record."""
     from .models import SiteAttempt
     from .stages.offers import STAGE_PREFIX, VERSION
     cfg, store = _ctx()
@@ -326,18 +346,18 @@ def offers_exception(book_id: str, site: str, reason: str = typer.Option(..., he
         raise typer.BadParameter(f"no ok attempt for {book_id} on {site}")
     shot = Path(a.screenshot)
     if shot.exists():
-        dst = Path("output/m4/failed") / shot.name
+        dst = OFFERS_OUT / "rejected" / shot.name
         shot.rename(dst)
         a.failed_screenshots.append(str(dst))
     a.status = "exception"
     a.notes.append(f"exception: {reason}")
     store.put(book_id, STAGE_PREFIX + site, VERSION, a, status=a.status)
-    typer.echo(f"{book_id} {site}: {a.price} {a.currency} -> exception ({reason})")
+    _run_logger("offers")(f"{book_id} {site}: {a.price} {a.currency} -> exception ({reason})")
 
 
 @app.command("offers-report")
-def offers_report(sites: str = typer.Option(""), out: Path = Path("output/m4")):
-    """Write output/m4/attempts.csv, books.csv and summary.json from the cached attempts (offline)."""
+def offers_report(sites: str = typer.Option(""), out: Path = OFFERS_OUT):
+    """Rebuild output/offers/*.csv + summary.json and output/index.html from the cache (offline)."""
     cfg, store = _ctx()
     site_list = _sites(cfg, sites)
     s = _offers_report(cfg, store, site_list, int(cfg.section("offers").get("prices_per_book", 3)), out)
@@ -376,13 +396,10 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
         for s in oc["not_needed"]:
             rows.append({"book_id": b.id, "author": b.author, "title": b.title[:80], "isbn": b.isbn, "site": s,
                          "status": "not_needed" if len(oc["ok"]) >= want else "not_tried"})
-    # a screenshot no cached ok attempt points to (an attempt that was redone) moves out of screens/
+    # screens/ holds exactly the priced screenshots. Any other capture there (a 4th/5th ok site from an
+    # earlier run, or a redone attempt) moves to unused/, and the cached attempt follows it.
     live = {Path(r.get("screenshot", "")).name for r in rows if r.get("status") == "ok"}
-    stale = out / "failed" / "superseded"
-    for f in sorted((out / "screens").glob("*.jpg")):
-        if f.name not in live:
-            stale.mkdir(parents=True, exist_ok=True)
-            f.rename(stale / f.name)
+    _move_unused(store, out, live)
     keys = list(dict.fromkeys(k for r in rows for k in r))
     with (out / "attempts.csv").open("w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
@@ -414,7 +431,37 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
                "blocked_or_error": [f"{r['book_id']} {r['site']} {r['status']}: {r.get('error', '')[:80]}"
                                     for r in att if r["status"] in ("blocked", "error")]}
     (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False))
+    from .stages.index import write_index
+    write_index(cfg, store, site_list, want)
     return summary
+
+
+def _move_unused(store, out: Path, live: set[str]) -> None:
+    from .models import SiteAttempt
+    from .stages.offers import STAGE_PREFIX, VERSION
+    unused = out / "unused"
+    moved = {}
+    for f in sorted((out / "screens").glob("*.jpg")):
+        if f.name not in live:
+            unused.mkdir(parents=True, exist_ok=True)
+            f.rename(unused / f.name)
+            moved[f.name] = unused / f.name
+    if not moved:
+        return
+    for item_id, stage, a in store.iter_stage_prefix(STAGE_PREFIX, VERSION, SiteAttempt):
+        p = Path(a.screenshot)
+        if a.status == "ok" and p.name in moved and p.parent.name == "screens":
+            a.screenshot = str(moved[p.name])
+            store.put(item_id, stage, VERSION, a, status=a.status)
+
+
+@app.command()
+def index():
+    """Rebuild output/index.html and output/README.md: every book with its photos, identification, each
+    site's attempt, price, screenshot and raw pages (offline)."""
+    from .stages.index import write_index
+    cfg, store = _ctx()
+    typer.echo(write_index(cfg, store, _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))))
 
 
 qa_app = typer.Typer(no_args_is_help=True, help="Quality checks on outputs.")
@@ -422,7 +469,7 @@ app.add_typer(qa_app, name="qa")
 
 
 @qa_app.command("sample")
-def qa_sample(n: int = 24, seed: int = 0, src: Path = Path("output/m4/screens"), out: Path = Path("output/qa")):
+def qa_sample(n: int = 24, seed: int = 0, src: Path = OFFERS_OUT / "screens", out: Path = OFFERS_OUT / "qa"):
     """Contact sheets of random screenshots (6 per sheet) for a quick human look."""
     import random
     from PIL import Image, ImageDraw, ImageFont

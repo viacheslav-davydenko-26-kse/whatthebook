@@ -34,9 +34,9 @@ ARTIFACTS = {
     "M0": ["docs/overview.md", "docs/status.md", "CLAUDE.md", ".gitignore"],
     "M1": ["docs/spikes/m1-identification.md", "tests/groundtruth.yaml", "tests/groundtruth_holdout.yaml"],
     "M2": ["docs/spikes/m2-screenshots.md", "tests/m2_books.yaml"],
-    "M3": ["docs/milestones/m3-identify-all.md", "src/whatthebook/stages/review.py", "output/m3/books.csv", "work/review.xlsx"],
-    "M4": ["docs/milestones/m4-offers-capture.md", "src/whatthebook/stages/offers.py", "output/m4/attempts.csv",
-           "output/m4/books.csv", "output/m4/summary.json", "output/m4/screens/*.jpg"],
+    "M3": ["docs/milestones/m3-identify-all.md", "src/whatthebook/stages/review.py", "output/identify/books.csv", "work/review.xlsx"],
+    "M4": ["docs/milestones/m4-offers-capture.md", "src/whatthebook/stages/offers.py", "output/offers/attempts.csv",
+           "output/offers/books.csv", "output/offers/summary.json", "output/offers/screens/*.jpg", "output/index.html"],
     "M5": [],
     "M6": [],
 }

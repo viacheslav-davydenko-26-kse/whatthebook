@@ -4,7 +4,7 @@
 
 ## Run
 - `uv run wtb lens .local/assets/books_photos`: 75/75 photos (24 cached from M1, 51 new). About 60–90 s per photo with the 25–45 s Google pacing. **1 captcha** (photo 59), solved by the owner; **2 "Verifying your request" interstitials** that were first recorded as empty "ok" results (see fixes) and then re-run successfully.
-- `uv run wtb resolve .local/assets/books_photos`: writes `output/m3/books.csv`, `books.json`, `summary.json`.
+- `uv run wtb resolve .local/assets/books_photos`: writes `output/identify/books.csv`, `books.json`, `summary.json`.
 - `uv run wtb review export`: `work/review.xlsx`.
 
 ## Result
