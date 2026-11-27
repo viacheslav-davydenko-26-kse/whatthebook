@@ -11,7 +11,7 @@ Update this file at the end of every work session and milestone. A new session s
 | M2 Spike: screenshots | **done** (2026-11-26) | Run 5: 10/15 clean by visual audit (11/15 automatic); every site ≥1; 0 captchas. Fixed 6 issues found by the visual audit (incl. a wrong-edition page, now caught by an ISBN-on-page check). Open: ThriftBooks edition pinning; 'cheapest' not machine-verified. Report: docs/spikes/m2-screenshots.md |
 | M3 Identify all | **done** (2026-11-26) | 75/75 photos → 72 books: 2 auto, 65 auto_flagged, 5 review (bar ≤ 15); spot-check 10/10 right; 1 captcha. Fixed: silent empty Lens page, unknown language, anthology author. Owner review imported: 2 accepted, 4 exceptions (sets, journal, Mörike); 69 books go to M4. Report: docs/milestones/m3-identify-all.md |
 | M4 Offers + capture | **done** (2026-11-27) | 69 books: 44 with 3 prices, 11 with 2, 7 with 1, 7 no offers; 161 prices (USD 149, GBP 9, EUR 3), every one with a passing screenshot; 0 blocked/error; 0 captchas; 2 wrong-edition prices moved to price exceptions. Parallel per-site browsers added. Report: docs/milestones/m4-offers-capture.md |
-| M5 Drive + export | not started | needs a Google Cloud project + OAuth client (owner has none yet) |
+| M5 Drive + export | not started | upload via rclone (Google Cloud is off for the owner's organisation account) |
 | M6 Hardening | not started | |
 
 Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md).
@@ -20,7 +20,7 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 
 ## Open items for the owner
 - Approve the M2 pass bar in [roadmap.md](roadmap.md).
-- Optional: free GOOGLE_BOOKS_API_KEY (needs a Google Cloud project; the same project is needed for Drive at M5).
+- Optional: free GOOGLE_BOOKS_API_KEY (needs a Google Cloud project: not available on the owner's organisation account; a personal account could create one).
 - Optional: Open Library contact email in `config.toml`.
 - Photos #48 and #60: which edition is physically owned is unknown (not scored).
 - Exceptions (not priced, research by hand or add photos later): `output/identify/exceptions.csv` (4 books).
@@ -29,4 +29,4 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 - Decide whether listings that state no edition (note "рік у пропозиції не вказано") stay accepted.
 
 ## Next step
-M5: Drive upload + export. Needs a Google Cloud project and OAuth client (owner has none yet); ask before the first upload and before sharing. The workbook takes prices from `output/offers/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes. Screenshots go into the Drive folder shared with the owner (`WTB_DRIVE_FOLDER_ID`); someone else's My Drive, owner has full edit rights, each file "anyone with the link can view" (owner, 2026-11-27); still open: full `drive` scope (recommended) vs Picker. Column H `ціна середня` stays empty (not computed); column I `валюта` lists the currencies of E–G (owner, 2026-11-27).
+M5: Drive upload + export. Ask before the first upload and before sharing. The workbook takes prices from `output/offers/books.csv` / the cached `SiteAttempt`s (cell value = `visible_price` as captured), notes from `books.csv`, price exceptions as notes. Screenshots go into the Drive folder shared with the owner (`WTB_DRIVE_FOLDER_ID`); someone else's My Drive, owner has full edit rights, each file "anyone with the link can view" (owner, 2026-11-27); Google Cloud is turned off for the owner's organisation account, so no own OAuth client: first step of M5 is rclone (owner installs it, signs in once) and a one-file test upload; fallbacks in stages/upload-export.md. Column H `ціна середня` stays empty (not computed); column I `валюта` lists the currencies of E–G (owner, 2026-11-27).
