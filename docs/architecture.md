@@ -58,9 +58,10 @@ Screenshot names are unique across batches: slugs come from every known book (al
 - **Session:** one visible Chromium, driven by SeleniumBase UC/CDP mode with a persistent profile in `.browser-profile/` (git-ignored). One browser per domain: identification is sequential; offers run one browser (own profile copy) per site in parallel, never two tabs on one domain.
 - **Pacing:** a per-domain minimum interval with random jitter (Google 25–45 s, shops 8–15 s) and a per-session cap per domain, all in `config.toml`.
 - **Blocks:** each site module provides DOM signatures for captcha or block pages. When one is detected:
-  - **Attended mode (default):** beep, print a prompt and wait for the user to solve it in the window, then re-check.
-  - **After 2 failed attempts:** the domain cools down for 30 min. The run continues with other domains or items and retries later.
-  - **Unattended mode (`--unattended`):** mark the item `blocked` and move on.
+  - **Wait for a human:** print a prompt, send a desktop notification with a sound (repeated every `captcha_remind` seconds) and re-check until the user solves it in the window.
+  - **Not solved within `captcha_wait`:** mark the item `blocked` and move on; the next run retries it. The notification counts the captchas missed in a row.
+  - **`captcha_max_missed` (2) missed in a row:** the run stops; in parallel offers only that site's worker stops. The owner reruns the command later.
+  - **No automatic cooldown, retry or unattended mode.**
 - **Never:** automated captcha solvers, proxy rotation or fingerprint spoofing beyond what SeleniumBase UC mode does by default.
 
 ## Package layout

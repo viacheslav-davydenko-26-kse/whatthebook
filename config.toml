@@ -12,6 +12,10 @@ binary = "/usr/bin/chromium"
 window = [1440, 1000]
 # How long to wait for a human to solve a captcha before marking the item blocked (seconds).
 captcha_wait = 600
+# Repeat the desktop notification and sound every this many seconds while waiting (0: only once).
+captcha_remind = 60
+# Stop after this many captchas in a row that nobody solved (0: never stop).
+captcha_max_missed = 2
 
 [pacing]
 # Minimum seconds between requests per domain, with uniform random jitter added up to `jitter`.

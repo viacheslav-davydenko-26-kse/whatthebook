@@ -83,6 +83,9 @@ def lens(src: Path, groundtruth: Path | None = typer.Option(None), redo: bool = 
             log(f"[{i}/{len(photos)}] {p.name}: {r.status} {r.seconds}s "
                        f"matches={len(r.matches)} isbns={len(r.isbns)} captchas={r.captchas} "
                        f"ai={'yes' if r.ai_overview else 'no'} {r.error}", )
+            if br.give_up:
+                log(br.stop_message())
+                raise typer.Exit(1)
 
 
 @app.command()
@@ -99,6 +102,11 @@ def aimode(src: Path, groundtruth: Path | None = typer.Option(None), redo: bool 
             n = r.answer.count("TITLE:")
             typer.echo(f"[{i}/{len(photos)}] {p.name}: {r.status} {r.seconds}s books_listed={n} "
                        f"captchas={r.captchas} {r.error}")
+            if r.status == "ok":
+                br.missed = 0
+            if br.give_up:
+                typer.echo(br.stop_message())
+                raise typer.Exit(1)
 
 
 def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = "rules",
@@ -278,6 +286,9 @@ def _lens_photos(cfg, store, photos) -> int:
         for i, p in enumerate(todo, 1):
             r = lens_stage.run_lens(p, br, cfg, store, variant=variant, query_text=query)
             log(f"[{i}/{len(todo)}] lens {p.name}: {r.status} {r.seconds}s captchas={r.captchas} {r.error}")
+            if br.give_up:  # stop before resolve and the gate sheet
+                log(br.stop_message())
+                raise typer.Exit(1)
     return len(todo)
 
 
@@ -358,6 +369,9 @@ def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential:
             for i, b in enumerate(books, 1):
                 log(f"[{i}/{len(books)}] {b.id} {b.author} · {b.title[:60]} · ISBN {b.isbn or '-'}")
                 run_book(br, b, store, site_list, slugs[b.id], dirs, redo=redo, want=want, log=log)
+                if br.give_up:
+                    log(br.stop_message())
+                    break
     s = _offers_report(cfg, store, site_list, want, out)
     log(f"summary: {s['outcomes']} prices={s['prices_filled']} attempts={s['attempts']}")
     return s

@@ -144,6 +144,8 @@ def attempt_site(br: Browser, site_name: str, book: Book, file_stem: str, slot: 
                 (raw / f"{site_name}_{a.status}.html").write_text(br.cdp.get_page_source() or "")
             except Exception:  # noqa: BLE001
                 pass
+        if a.status in ("ok", "none"):
+            br.missed = 0
         a.captchas = br.captchas - c0
         a.seconds = round(time.monotonic() - t0, 1)
     return a
@@ -185,6 +187,8 @@ def run_book(br: Browser, book: Book, store: Store, sites: list[str], file_stem:
                 f"cover={a.cover_inliers} {a.seconds}s {a.error[:100]} {'; '.join(a.notes)[:120]}")
         attempts.append(a)
         n_ok += a.status == "ok"
+        if getattr(br, "give_up", False):
+            break
     return attempts
 
 

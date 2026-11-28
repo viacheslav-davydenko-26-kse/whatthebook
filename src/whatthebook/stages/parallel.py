@@ -68,6 +68,10 @@ def _worker(site: str, profile: str, jobs: mp.Queue, results: mp.Queue) -> None:
                 except Exception:  # the browser is gone: report and stop this worker
                     results.put(("fatal", site, traceback.format_exc(limit=2)))
                     return
+                if br.give_up:  # one message, so the scheduler never hands this worker another book
+                    print(f"[{site}] {br.stop_message()}", flush=True)
+                    results.put(("done_stop", site, a.model_dump_json()))
+                    return
                 results.put(("done", site, a.model_dump_json()))
     except Exception:
         results.put(("fatal", site, traceback.format_exc(limit=2)))
@@ -142,7 +146,11 @@ def run_parallel(books: list[Book], store: Store, sites: list[str], stems: dict[
                 running[a.book_id].discard(site)
                 results[a.book_id][site] = a.status
                 busy.pop(site, None)
-                idle.add(site)
+                if kind == "done_stop":
+                    dead.add(site)
+                    log(f"*** [{site}] stopped after missed captchas; its remaining books stay pending")
+                else:
+                    idle.add(site)
                 b = by_id[a.book_id]
                 log(f"  {b.title[:40]:40} {site:12} {a.status:7} {a.price} {a.currency} seen={a.offers_seen} "
                     f"ok={a.offers_ok} {a.seconds}s {a.error[:80]} {'; '.join(a.notes)[:80]}")

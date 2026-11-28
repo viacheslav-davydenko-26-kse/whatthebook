@@ -10,10 +10,12 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from urllib.parse import urlparse
 
 from seleniumbase import SB
 
 from .config import Config
+from .notify import alarm, notify
 
 # Signatures of block / captcha pages, checked against URL and visible text.
 BLOCK_URL_MARKERS = ("/sorry/", "captcha", "/challenge")
@@ -55,10 +57,24 @@ class Browser:
         self.cfg = cfg
         self.pacer = Pacer(cfg)
         self.captchas = 0
+        self.missed = 0  # captchas in a row that nobody solved; reset by a solve or a finished item
 
     @property
     def cdp(self):
         return self.sb.cdp
+
+    @property
+    def give_up(self) -> bool:
+        """True once `captcha_max_missed` captchas in a row went unsolved (0: never): nobody is there,
+        so the run should stop instead of sending more requests to a site that is blocking."""
+        most = int(self.cfg.section("browser").get("captcha_max_missed", 2))
+        return most > 0 and self.missed >= most
+
+    def stop_message(self) -> str:
+        msg = (f"Stopped after {self.missed} missed captchas in a row. Nothing finished is lost: "
+               "wait a few hours, then rerun the same command.")
+        notify("WhatTheBook: run stopped", msg, "wtb-captcha-stop")
+        return f"*** {msg} ***"
 
     def js(self, code: str):
         """Evaluate JavaScript. SeleniumBase's cdp.evaluate rewrites a last line starting with
@@ -133,21 +149,37 @@ class Browser:
         if not check():
             return True
         self.captchas += 1
-        limit = float(self.cfg.section("browser").get("captcha_wait", 600))
-        sys.stdout.write("\a")
-        print(f"\n*** CAPTCHA / block page detected. Please solve it in the browser window "
-              f"(waiting up to {int(limit)} s) ***", flush=True)
+        bcfg = self.cfg.section("browser")
+        limit = float(bcfg.get("captcha_wait", 600))
+        every = float(bcfg.get("captcha_remind", 60))  # 0: notify once
+        site = urlparse(self.cdp.get_current_url() or "").hostname or "unknown site"
+        tag = f"wtb-captcha-{site}"
+        body = f"Solve it in the browser window on {site}."
+        if self.missed:
+            body += f" Missed in a row before this one: {self.missed}."
+        print(f"\n*** CAPTCHA / block page detected. {body} (waiting up to {int(limit)} s) ***", flush=True)
         deadline = time.monotonic() + limit
+        remind_at = time.monotonic()
         while time.monotonic() < deadline:
+            if remind_at is not None and time.monotonic() >= remind_at:
+                left = max(1, round((deadline - time.monotonic()) / 60))
+                notify("WhatTheBook: captcha", f"{body} About {left} min left.", tag)
+                alarm()
+                remind_at = time.monotonic() + every if every > 0 else None
             time.sleep(3)
             try:
                 if not check():
+                    self.missed = 0
                     print("*** Cleared, continuing. ***", flush=True)
+                    notify("WhatTheBook: captcha cleared", f"{site}: continuing.", tag, urgent=False)
                     time.sleep(2)
                     return True
             except Exception:
                 continue
-        print("*** Not cleared in time; marking item blocked. ***", flush=True)
+        self.missed += 1
+        print(f"*** Not cleared in time; marking item blocked. Missed in a row: {self.missed} ***", flush=True)
+        notify("WhatTheBook: captcha missed",
+               f"{site}: item marked blocked. Missed in a row: {self.missed}. A rerun retries it.", tag)
         return False
 
 

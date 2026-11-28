@@ -91,8 +91,12 @@ every option.
 
 ## 4. When a captcha or block appears
 
-The run pauses and the terminal says so. Solve it **by hand** in the visible browser window; the run
-continues by itself. After `[browser] captcha_wait` seconds (600) without a solution, the item is cached
+The run pauses, the terminal says so, and a desktop notification with a sound repeats every
+`[browser] captcha_remind` seconds (60; needs `notify-send`, and `paplay` for the beeps). Solve it **by hand**
+in the visible browser window; the run
+continues by itself. After `[browser] captcha_max_missed` captchas in a row (2; 0 = never) go unsolved, the run stops by
+itself (in `offers` / `capture` only that site stops, the others continue). Wait a few hours and rerun the
+same command. After `[browser] captcha_wait` seconds (600) without a solution, the item is cached
 as `blocked` and the run moves on; the next run retries it. Never install a solver or a proxy
 (CLAUDE.md). 0 captchas were seen on the shops and 1 on Lens across M3–M5.
 

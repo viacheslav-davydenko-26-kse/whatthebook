@@ -207,6 +207,8 @@ def _finish(res: LensResult, t0: float, br: Browser, c0: int, store: Store, phot
             stage: str = STAGE) -> LensResult:
     res.seconds = round(time.monotonic() - t0, 1)
     res.captchas = br.captchas - c0
+    if res.status == "ok":
+        br.missed = 0
     store.put(photo.id, stage, VERSION, res, status=res.status)
     return res
 
