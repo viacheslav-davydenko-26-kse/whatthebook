@@ -110,7 +110,7 @@ def aimode(src: Path, groundtruth: Path | None = typer.Option(None), redo: bool 
 
 
 def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = "rules",
-              lens_variant: str = "", keep_missing: bool = False):
+              lens_variant: str = "", keep_missing: bool = False, progress: bool = False):
     """Candidates + resolve over cached Lens results. With `keep_missing`, a photo without a usable
     Lens result becomes its own pending_review book instead of being skipped."""
     from .biblio.googlebooks import GoogleBooks
@@ -129,7 +129,13 @@ def _identify(src: Path, groundtruth: Path | None, offline: bool, method: str = 
     gb = GoogleBooks(CachedJSON(cache, float(cfg.section("googlebooks").get("min_interval", 1.0)), ua, offline))
     names = _gt_names(groundtruth) if groundtruth else None
     evs, missing = [], []
-    for path in _photo_paths(src, names):
+    paths = list(_photo_paths(src, names))
+    if progress:
+        typer.echo(f"catalogue lookups (Open Library, Google Books) and scoring for {len(paths)} photos; "
+                   "no browser needed")
+    for i, path in enumerate(paths, 1):
+        if progress:
+            typer.echo(f"  [{i}/{len(paths)}] {path.name}")
         import hashlib
         pid = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
         photo = store.get(pid, ingest_stage.STAGE, ingest_stage.VERSION, Photo)
@@ -185,7 +191,8 @@ BOOKS_STAGE, BOOKS_VERSION = "books", 1  # the current list of resolved books, s
 def _resolve_all_photos(src: Path, offline: bool) -> tuple:
     """Candidates + resolve over every photo in `src`; review decisions applied; books cached."""
     from .stages.review import apply_decisions
-    cfg, store, evs, pairs, missing = _identify(src, None, offline, "rules", "en", keep_missing=True)
+    cfg, store, evs, pairs, missing = _identify(src, None, offline, "rules", "en", keep_missing=True,
+                                                progress=not offline)
     books = apply_decisions([b for b, _ in pairs], store)
     groups = [g for _, g in pairs]
     pairs = [(b, groups[i] if i < len(groups) else []) for i, b in enumerate(books)]  # added books: no evidence
