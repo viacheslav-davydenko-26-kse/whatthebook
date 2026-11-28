@@ -35,7 +35,7 @@
   `reports/<batch>_<YYYY-MM-DD>.zip` (one top folder; JPEGs and the workbook stored, text deflated). It is built
   in `.<name>.part/` and renamed into place, so a kill never leaves a half-written report.
 - `table.xlsx` is the same `collect`/`write` as `wtb export`; only each price cell's link differs
-  (`screenshots/B###/<file>`, relative to the workbook) plus column K `фото` (the book's photo IDs). The `meta`
+  (`screenshots/B###_<file>`, relative to the workbook) plus column K `фото` (the book's photo IDs). The `meta`
   sheet's `посилання` row explains the relative links. Rows are in B### order.
 - `index.html` reuses the `output/index.html` style but shows only what the reader needs: photos (thumbnails in
   `photos/small/`, linking to the full photo), identification, each site's price next to its screenshot. Shop
@@ -57,7 +57,7 @@ is one folder online, like the report folder locally.
 ```
 <shared folder>/
   <report>/                      config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>; or "{batch}", "{date}"
-    screenshots/B###/<file>.jpg  the report's screenshots, same layout as reports/<batch>_<date>/screenshots/
+    screenshots/B###_<file>.jpg  the report's screenshots, same layout as reports/<batch>_<date>/screenshots/
     table-online.xlsx            table.xlsx, price links -> the files above
 ```
 

@@ -338,7 +338,7 @@ def _print_check(problems: list[str], seen: dict) -> None:
 @app.command("report")
 def report(batch: str, day: str = typer.Option("", help="YYYY-MM-DD in the folder name (default: today)")):
     """The self-contained report folder reports/BATCH_DATE/ (index.html, table.xlsx, photos/P###,
-    screenshots/B###/) and its .zip, from the cache only (needs gate 2.2). Then checks the folder."""
+    screenshots/B###_*) and its .zip, from the cache only (needs gate 2.2). Then checks the folder."""
     from importlib.metadata import version
     from .stages import report as rp
     cfg, store = _ctx()
@@ -421,7 +421,7 @@ def confirm_report(batch: str):
 def publish(batch: str,
             check: int = typer.Option(5, help="open N random price links with no Google session afterwards")):
     """Online publish of the confirmed report (needs gate 'report'): a Drive folder named after the batch in
-    the root of the shared folder, with screenshots/B###/ (shared by link) and table-online.xlsx (its price
+    the root of the shared folder, with screenshots/B###_* (shared by link) and table-online.xlsx (its price
     links open those screenshots). Asks before it uploads or shares anything, every run."""
     import random
     import zipfile

@@ -97,7 +97,7 @@ work/                         cache (git-ignored); the source of truth for every
 inbox/<batch>/                one folder of photos per batch (git-ignored)
 reports/                      the deliverable (git-ignored), `wtb report` (M8)
   <batch>_<YYYY-MM-DD>/         self-contained, relative links only: index.html, table.xlsx, README.txt,
-                                manifest.json, photos/P###.jpg (+ small/), screenshots/B###/<Title>-<Site>-<n>.jpg
+                                manifest.json, photos/P###.jpg (+ small/), screenshots/B###_<Title>-<Site>-<n>.jpg
   <batch>_<YYYY-MM-DD>.zip      the same folder zipped
 output/                       generated reports (git-ignored), rebuilt from work/state.db
   index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots

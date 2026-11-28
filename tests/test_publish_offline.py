@@ -24,7 +24,7 @@ from whatthebook.store import Store
 SITES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 DAY = "2026-11-27"
 F = f"shelf_{DAY}"  # the Drive folder: config [publish] folder = "{report}"
-ABE, AMZ = "screenshots/B001/First_Book-abebooks.jpg", "screenshots/B001/First_Book-amazon.jpg"
+ABE, AMZ = "screenshots/B001_First_Book-abebooks.jpg", "screenshots/B001_First_Book-amazon.jpg"
 
 
 class TreeDrive(up.Rclone):
@@ -231,7 +231,7 @@ def test_never_overwrites_another_file_at_the_same_path(env, tmp_path):
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
     assert drive.files[f"{F}/{AMZ}"] == keep
-    variant = f"{F}/screenshots/B001/First_Book-amazon-{rp.sha256(folder / AMZ)[:8]}.jpg"
+    variant = f"{F}/screenshots/B001_First_Book-amazon-{rp.sha256(folder / AMZ)[:8]}.jpg"
     link = load_workbook(folder / pb.ONLINE_NAME)["Каталог"]["F2"].hyperlink.target
     assert link == f"https://drive.google.com/file/d/{drive.files[variant]['ID']}/view"
 

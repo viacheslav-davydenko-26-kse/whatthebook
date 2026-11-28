@@ -93,7 +93,7 @@ Follows the reference workbook's column order and Ukrainian headers. Prices are 
 | H | ціна середня | header kept, cells **empty**: the average is left to people (owner, 2026-11-27) |
 | I | валюта | currency of E–G: one code when they agree (`USD`), else every price's code in column order (`USD, USD, GBP`). A one-currency row is averaged with `=AVERAGE(E2:G2)`; a mixed row needs a conversion first |
 | J | book_id | the book's id in `work/state.db` and `output/index.html` (grey; for tracing a row back) |
-| K | фото | **`table.xlsx` of the report folder only** (M8): the book's photo IDs `P001, P002` (files in `photos/`). There the price links are relative (`screenshots/B###/<file>`), everything else equals the Drive-mode catalogue |
+| K | фото | **`table.xlsx` of the report folder only** (M8): the book's photo IDs `P001, P002` (files in `photos/`). There the price links are relative (`screenshots/B###_<file>`), everything else equals the Drive-mode catalogue |
 
 Sheets:
 

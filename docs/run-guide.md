@@ -49,7 +49,7 @@ reused from the cache (Lens, lookups, decisions, prices, verdicts), so steps 1�
 
 **The report folder** is the deliverable. It is self-contained: `index.html` (start here), `table.xlsx` (the
 catalogue; each price opens its screenshot in `screenshots/`), `photos/P###.jpg` (the batch's photos, renamed by
-their ID), `screenshots/B###/` (one folder per book), `manifest.json` (sha256 of every file) and `README.txt`.
+their ID), `screenshots/` (one flat folder; each file name starts with the book's `B###_`), `manifest.json` (sha256 of every file) and `README.txt`.
 All links are relative, and nothing loads from the internet, so the folder or the unzipped zip works at any
 path. To check a copy somewhere else (e.g. after unzipping): `uv run wtb report-check DIR`; add
 `--against output/catalogue.xlsx` to compare `table.xlsx` with the Drive-mode catalogue. Rebuilding on the same
@@ -57,7 +57,7 @@ day replaces that day's folder and zip once the new one is complete.
 
 **Online copy (step 7).** `table-online.xlsx` is `table.xlsx` with each price link opening the Drive file of that
 screenshot in the batch's Drive folder and the `meta` row `посилання` saying so; nothing else differs. On Drive:
-`<shared folder>/BATCH_YYYY-MM-DD/screenshots/B###/*.jpg` and `BATCH_YYYY-MM-DD/table-online.xlsx`; the folder is shared
+`<shared folder>/BATCH_YYYY-MM-DD/screenshots/B###_*.jpg` and `BATCH_YYYY-MM-DD/table-online.xlsx`; the folder is shared
 "anyone with the link can view", so both open for anyone with a link (`[publish] share = "files"` shares only
 each screenshot instead: one slow Drive call per file, about 25 s each with rclone's shared client). A rebuilt report needs `wtb publish` again
 (`wtb status` shows `publish stale`); a file with other bytes at the same path is uploaded as `…-<sha8>`, never

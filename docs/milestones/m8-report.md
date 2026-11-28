@@ -52,3 +52,12 @@ Gate `report`: confirmed by the owner on 2026-11-27 at 11:49 UTC (`wtb confirm r
 - The zip is 324 MB, almost all of it the original photos (283 MB). If that is too big to send, the photos
   could be downscaled in the report (the originals stay in `inbox/`). Owner's choice.
 - M9: `wtb publish` (the screenshots and `table-online.xlsx` on Drive).
+
+## Revised layout (owner, 2026-11-28)
+Screenshots are now flat: `screenshots/B###_<Title>-<Site>-<n>.jpg`, no per-book folders (decisions.md).
+`/verify M8` again on a trial build of `test-11-27-75` from the real cache, in a scratch directory (the
+existing report was not rebuilt): zip extracted at another path, check 0 problems (311 files sha256, 477 page
+links, 161 workbook links, 161 price cells); 0 differences from `output/catalogue.xlsx` outside `meta`, link
+targets and column K; Chromium file://: 237 images, 237 requests, 0 failed, 0 console errors; 5 random price
+links (seed 8) open their screenshot with that price outlined (visual audit 5/5). Offline suite 97 passed.
+The flat layout has not been published to real Drive yet.

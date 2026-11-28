@@ -81,13 +81,13 @@ def test_report_folder_layout_and_relative_links(env):
     folder = _build(tmp_path, store, books)
     assert folder.name == "shelf_2026-11-27"
     assert sorted(p.name for p in (folder / "photos").glob("P*.jpg")) == ["P001.jpg", "P002.jpg", "P003.jpg"]
-    assert sorted(p.name for p in (folder / "screenshots" / "B001").iterdir()) == \
-        ["First_Book-abebooks.jpg", "First_Book-amazon.jpg"]
+    assert sorted(p.name for p in (folder / "screenshots").iterdir()) == \
+        ["B001_First_Book-abebooks.jpg", "B001_First_Book-amazon.jpg"]
     wb = load_workbook(folder / "table.xlsx")
     ws = wb["Каталог"]
     assert [c.value for c in ws[1]] == ex.HEAD + ["фото"]
     assert ws["K2"].value == "P001, P002"
-    assert ws["E2"].hyperlink.target == "screenshots/B001/First_Book-abebooks.jpg"
+    assert ws["E2"].hyperlink.target == "screenshots/B001_First_Book-abebooks.jpg"
     assert wb["винятки"]["K2"].value == "P003"
     page = (folder / "index.html").read_text()
     assert "http" not in page.split("<main>")[1].replace("https://abebooks/x", "").replace("https://amazon/x", "")
@@ -110,7 +110,7 @@ def test_extracted_zip_at_another_path_passes(env):
 def test_check_finds_broken_absolute_and_tampered(env):
     tmp_path, store, books = env
     folder = _build(tmp_path, store, books)
-    (folder / "screenshots" / "B001" / "First_Book-amazon.jpg").write_bytes(b"other")
+    (folder / "screenshots" / "B001_First_Book-amazon.jpg").write_bytes(b"other")
     page = folder / "index.html"
     page.write_text(page.read_text().replace("</main>", '<img src="/etc/x.png"><a href="../out.html">x</a>'
                                                        '<img src="https://cdn.example/x.png"></main>'))

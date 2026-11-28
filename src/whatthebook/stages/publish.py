@@ -5,13 +5,13 @@ folder shared with the owner, `root_folder_id`).
 
     <remote root>/
       <report name>/                 config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>, or "{batch}"
-        screenshots/B###/<file>.jpg  the report's screenshots, same layout as the report folder, shared by link
+        screenshots/B###_<file>.jpg  the report's screenshots, same layout as the report folder, shared by link
         table-online.xlsx            table.xlsx with each price link opening its screenshot in this folder
 
 Steps (the CLI asks before it uploads or shares anything, every run):
 1. The newest report folder must have gate 'report' confirmed for the current content and pass `check_report`.
 2. The batch folder is created (or found: exactly one of that name), and every screenshot of the report goes
-   to `screenshots/<B###>/<name>` in it. A file already there with the same sha256 is adopted; one with the
+   to `screenshots/<name>` in it. A file already there with the same sha256 is adopted; one with the
    same path but other bytes is never overwritten: the new one is uploaded as `<stem>-<sha8>.jpg`. After the
    copy, Drive's sha256 must equal the local file's. Then the batch folder is shared "anyone with the link
    can view" in one call and everything in it inherits that (config [publish] share = "folder", the default;

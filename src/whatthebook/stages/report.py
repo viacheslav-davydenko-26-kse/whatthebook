@@ -8,7 +8,7 @@ only, so the folder (or the extracted zip) works at any path, on any machine, wi
                         plus column K `фото` (the photo IDs P###)
     photos/P###.jpg     the batch's photos, original bytes, renamed by their gate-2.1 ID
     photos/small/       thumbnails for index.html
-    screenshots/B###/   the priced screenshots of each book, `<Title>-<Site>-<price column>.jpg`
+    screenshots/        the priced screenshots, flat: `B###_<Title>-<Site>-<price column>.jpg` (B### = the book)
     manifest.json       every file with its sha256, and the book/site/price of every screenshot
     README.txt          what is where
 
@@ -116,7 +116,7 @@ def plan(store, batch: str, books: list[Book], sites: list[str], want: int) -> d
                 raise ValueError(f"{code} {a.site}: screenshot {src} is missing")
             shots.append({"book_id": b.id, "book": code, "site": a.site, "col": col, "price": a.price,
                           "currency": a.currency, "visible_price": a.visible_price, "url": a.url,
-                          "src": src, "file": f"screenshots/{code}/{src.name}"})
+                          "src": src, "file": f"screenshots/{code}_{src.name}"})
     return {"reg": reg, "photos": photos, "shots": shots, "book_codes": dict(bmap), "photo_codes": codes}
 
 
@@ -164,8 +164,8 @@ def build(store, reports_dir: Path, batch: str, books: list[Book], sites: list[s
     rows = ex.collect(store, books, sites, want, link_for=lambda a: (rel[(a.book_id, a.site)], False))
     rows.sort(key=lambda r: pl["book_codes"][r.book.id])
     meta = ex.meta_rows(rows, "", version, LOCAL_NOTE)
-    meta["фото"] = ("Колонка K: фото книги в папці photos/ (ідентифікатори P###); скриншоти книги — у папці "
-                    "screenshots/B###/ (B### — номер книги в index.html)")
+    meta["фото"] = ("Колонка K: фото книги в папці photos/ (ідентифікатори P###); скриншоти — у папці screenshots/, "
+                    "назва файлу починається з B### (номер книги в index.html)")
     meta["партія"] = batch
     ex.write(rows, part / "table.xlsx", meta, pl["photo_codes"])
     (part / "index.html").write_text(render_index(store, batch, books, rows, pl, sites, want, day))
@@ -212,7 +212,7 @@ internet (the shop listing addresses are shown as text).
   table.xlsx          Каталог {sh['Каталог']}, нема пропозицій {sh['нема пропозицій']}, перевірка {sh['перевірка']}, \
 винятки {sh['винятки']}, meta
   photos/P###.*       the {counts['photos']} photos of the batch (original files, renamed by ID); photos/small/ = thumbnails
-  screenshots/B###/   the {counts['screenshots']} priced screenshots, one folder per book: <Title>-<Site>-<price column>.jpg
+  screenshots/        the {counts['screenshots']} priced screenshots: B###_<Title>-<Site>-<price column>.jpg (B### = the book)
   manifest.json       every file with its sha256; the book, site and price of every screenshot
 """
 

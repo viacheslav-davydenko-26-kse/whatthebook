@@ -56,7 +56,7 @@ folder = "WhatTheBook screenshots {date}"
 
 [publish]
 # `wtb publish BATCH`: one folder per published report in the root of the [upload] remote (the shared folder):
-# <folder>/screenshots/B###/*.jpg (shared by link) and <folder>/table-online.xlsx.
+# <folder>/screenshots/B###_*.jpg (shared by link) and <folder>/table-online.xlsx.
 # "{report}" = the report folder name <batch>_<YYYY-MM-DD>; also "{batch}", "{date}".
 folder = "{report}"
 # "folder" (default, owner 2026-11-27): share the batch folder by link in one call; everything in it inherits
