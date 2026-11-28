@@ -53,12 +53,24 @@ next step, and `uv run wtb status <batch>` shows where you are.
 ```bash
 uv run wtb identify <batch>           # Lens + catalogue lookups → gate sheet work/batches/<batch>/review.xlsx
 uv run wtb confirm identify <batch>   # gate 2.1: every book needs an action
-uv run wtb capture <batch>            # prices + screenshots (one browser per site) → proof sheet
+uv run wtb capture <batch>            # prices + screenshots (one browser per site) → proof sheet output/offers/proof-<batch>.xlsx
 uv run wtb confirm capture <batch>    # gate 2.2: every price needs a verdict
 uv run wtb report <batch>             # reports/<batch>_<date>/ + .zip, link-checked
 uv run wtb confirm report <batch>
 uv run wtb publish <batch>            # optional: Drive folder <batch>_<date>/ (asks before uploading or sharing)
 ```
+
+What to check between the commands:
+
+| After | Open | Fill in | Then |
+|---|---|---|---|
+| `wtb identify <batch>` | `work/batches/<batch>/review.xlsx` | `action` on every row (the top rows have none yet) | `wtb confirm identify <batch>` |
+| `wtb capture <batch>` | `output/offers/proof-<batch>.xlsx`, sheet `Перевірка цін` | `Ваш висновок` on every row: ✓, or ✗ and a reason | `wtb confirm capture <batch>` |
+| `wtb report <batch>` | `reports/<batch>_<date>/index.html` | nothing: look through it | `wtb confirm report <batch>` |
+
+The proof sheet is written at the very end of `capture`, after the screenshot check (`[i/N] …: ok` lines),
+and the last line prints its path. If the run is stopped before that line, there is no sheet yet: run
+`wtb capture <batch>` again (found prices and checked screenshots come from the cache).
 
 Other commands: `uv run wtb --help`. The full guide, with stop/resume rules and troubleshooting, is
 [docs/run-guide.md](docs/run-guide.md).
