@@ -210,8 +210,10 @@ def run_proofs(store, rows: list[PriceRow], log=print) -> None:
         if ocr is None:
             import logging
             from rapidocr import RapidOCR
-            logging.getLogger("RapidOCR").setLevel(logging.ERROR)
             ocr = RapidOCR()
+            # after creating it: RapidOCR sets up its own logger (INFO, coloured) in the constructor, and
+            # warns "text detection result is empty" for every blank tile of _ocr_tiles (normal)
+            logging.getLogger("RapidOCR").setLevel(logging.ERROR)
         r.proof = check_screenshot(p, r.a.price, r.book.title, ocr)
         store.put_json(key, STAGE, VERSION, {**r.proof.__dict__, "value": r.a.price})
         log(f"[{i}/{len(rows)}] {p.name}: {'ok' if not r.proof.issues else '; '.join(r.proof.issues)}")
