@@ -168,3 +168,51 @@ def test_work_dir_override(monkeypatch, tmp_path):
     assert config_mod.load().work_dir == tmp_path / "scratch"
     monkeypatch.delenv("WTB_WORK_DIR")
     assert config_mod.load().work_dir.name == "work"
+
+
+def test_parallel_starts_a_later_site_when_an_earlier_one_has_no_offer(tmp_path, monkeypatch):
+    """amazon says `none` -> the book needs worldofbooks, whose browser was not needed at the start."""
+    import queue as queue_mod
+    from types import SimpleNamespace
+
+    answer = {"abebooks": "ok", "amazon": "none", "ebay": "ok", "worldofbooks": "ok", "thriftbooks": "ok"}
+    results, started, sent = queue_mod.Queue(), [], []
+
+    class Jobs:
+        def __init__(self):
+            self.site = None
+
+        def put(self, job):
+            if job is None:
+                return
+            book_id = Book.model_validate_json(job["book"]).id
+            sent.append(self.site)
+            a = SiteAttempt(book_id=book_id, site=self.site, status=answer[self.site])
+            results.put(("done", self.site, a.model_dump_json()))
+
+    class Process:
+        def __init__(self, target, args, daemon):
+            self.site, self.jobs = args[0], args[2]
+
+        def start(self):
+            self.jobs.site = self.site
+            started.append(self.site)
+            results.put(("ready", self.site, ""))
+
+        def join(self, timeout=None):
+            pass
+
+        def is_alive(self):
+            return False
+
+    queues = iter([results] + [Jobs() for _ in SITES])
+    ctx = SimpleNamespace(Queue=lambda: next(queues), Process=Process)
+    monkeypatch.setattr(parallel.mp, "get_context", lambda *a: ctx)
+    store = Store(tmp_path / "state.db")
+    b = _book(0)
+    parallel.run_parallel([b], store, SITES, {b.id: "x"}, {}, tmp_path / "profile", want=3, log=lambda _: None)
+    assert started[:3] == ["abebooks", "amazon", "ebay"] and "worldofbooks" in started
+    assert "thriftbooks" not in started  # 3 prices reached: never needed
+    oks = [s for s in SITES if (a := store.get_any(b.id, "offers:" + s, offers_stage.VERSION, SiteAttempt))
+           and a.status == "ok"]
+    assert oks == ["abebooks", "ebay", "worldofbooks"]

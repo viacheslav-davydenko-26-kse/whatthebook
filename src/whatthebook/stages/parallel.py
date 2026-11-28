@@ -90,20 +90,30 @@ def run_parallel(books: list[Book], store: Store, sites: list[str], stems: dict[
             if a and a.status in FINAL:
                 results[b.id][s] = a.status
     running: dict[str, set[str]] = {b.id: set() for b in books}
-    # only start workers for sites some book needs
-    needed = {s for b in books for s in wanted_sites(results[b.id], set(), sites, want)}
-    if not needed:
+
+    def needed_now() -> set[str]:
+        return {s for b in books for s in wanted_sites(results[b.id], running[b.id], sites, want)}
+
+    if not needed_now():
         log("nothing to do: every book is complete in the cache")
         return
     ctx = mp.get_context("spawn")
     res_q: mp.Queue = ctx.Queue()
     workers: dict[str, tuple] = {}
-    for s in sites:
-        if s in needed:
-            jq: mp.Queue = ctx.Queue()
-            p = ctx.Process(target=_worker, args=(s, str(profile_for(profile, s)), jq, res_q), daemon=True)
-            p.start()
-            workers[s] = (p, jq)
+
+    def start_needed() -> None:
+        """Start a worker for every site a book needs now and that has none yet. Called again after each
+        result: a `none` on an early site makes a book need the next one (World of Books, ThriftBooks),
+        whose browser was not needed at the start (fixed 2026-11-28: such books used to stay partial)."""
+        need = needed_now()
+        for s in sites:
+            if s in need and s not in workers:
+                jq: mp.Queue = ctx.Queue()
+                p = ctx.Process(target=_worker, args=(s, str(profile_for(profile, s)), jq, res_q), daemon=True)
+                p.start()
+                workers[s] = (p, jq)
+
+    start_needed()
     idle: set[str] = set()
     busy: dict[str, Book] = {}
     dead: set[str] = set()
@@ -123,6 +133,7 @@ def run_parallel(books: list[Book], store: Store, sites: list[str], stems: dict[
                         busy[s] = b
                         idle.discard(s)
                         break
+            start_needed()  # a site that became needed since the last result (a dead site stays in workers)
             starting = set(workers) - idle - set(busy) - dead
             if not busy and not starting:
                 break  # every live worker is idle and no book needs its site: done (or only dead sites left)
