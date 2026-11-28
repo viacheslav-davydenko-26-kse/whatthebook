@@ -138,15 +138,26 @@ def run_lens(photo: Photo, br: Browser, cfg: Config, store: Store, redo: bool = 
                 res.error = "results did not load"
                 return _finish(res, t0, br, captchas_before, store, photo, stage)
         if query_text:
-            br.pacer.wait(DOMAIN)
             box = 'textarea[placeholder="Add to your search"]'
-            br.cdp.click(box)
-            time.sleep(1)
-            br.cdp.type(box, query_text + "\n")
-            time.sleep(6)
-            if not br.wait_for_human_if_blocked():
-                res.status = "blocked"
-                return _finish(res, t0, br, captchas_before, store, photo, stage)
+            for attempt in (1, 2):
+                br.pacer.wait(DOMAIN)
+                br.cdp.click(box)
+                time.sleep(1)
+                br.cdp.type(box, query_text + "\n")
+                time.sleep(6)
+                if not br.wait_for_human_if_blocked():
+                    res.status = "blocked"
+                    return _finish(res, t0, br, captchas_before, store, photo, stage)
+                if _query_applied(br, query_text):
+                    break
+                # A human cleared "Verifying your request" by going back to the image-only page: the query is
+                # gone. Type it again once; never save image-only results as the query's (owner 2026-11-28).
+                if attempt == 2:
+                    res.status = "blocked"
+                    res.error = "query not applied after the block was cleared"
+                    return _finish(res, t0, br, captchas_before, store, photo, stage)
+                print("*** Block cleared, but the page has no text query (back to the image-only results); "
+                      "typing the query again. ***", flush=True)
             _wait_stable(br)
         all_text = br.text()
         all_html = br.cdp.get_page_source()
@@ -186,6 +197,12 @@ def run_lens(photo: Photo, br: Browser, cfg: Config, store: Store, redo: bool = 
         res.status = "failed"
         res.error = repr(e)[:500]
     return _finish(res, t0, br, captchas_before, store, photo, stage)
+
+
+def _query_applied(br: Browser, query_text: str) -> bool:
+    """True if the results page is the multisearch for `query_text` (the query is in the page), not the
+    image-only page a human returns to with "back" after a block."""
+    return query_text[:40] in br.cdp.get_page_source()
 
 
 def is_empty(res: LensResult) -> bool:

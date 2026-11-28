@@ -18,6 +18,7 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
   - Raw HTML, innerText, link lists and a screenshot, all under `work/raw/lens/` for offline replay.
 - **Change from the plan:** Lens "Select text" OCR is not reachable in this flow (the button only focuses the search box). The AI Overview plus match titles replace OCR as the photo-side text.
 - A results page with neither an AI Overview nor matches (e.g. Google's "Verifying your request" interstitial, seen in M3) is `failed`/`blocked`, never `ok`, and is retried on the next run.
+- If a human clears a block after the typed query by going back (the only way past "Verifying your request", whose Continue just reloads it), the page is the image-only one. The stage checks that the query is on the page; if not, it types the query once more, and if that is refused too the photo is `blocked` with no results (retried on the next run). Image-only results are never saved as the query's (owner 2026-11-28; before this fix, 10 photos of `test-100` were cached that way and removed from the cache).
 - Pacing: 25–45 s (random) between queries. On a captcha or "unusual traffic" page, pause for the human (see [architecture.md](../architecture.md#browser)).
 - Google's terms forbid automated queries; the owner accepted this risk at personal, low volume ([decisions.md](../decisions.md)).
 
