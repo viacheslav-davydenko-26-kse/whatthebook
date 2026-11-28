@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import random
+import signal
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -34,6 +37,63 @@ BLOCK_TEXT_MARKERS = (
 
 class PageLoadError(RuntimeError):
     pass
+
+
+class BrowserClosed(KeyboardInterrupt):
+    """The Chromium window was closed while a run was using it. A KeyboardInterrupt (the run stops as on
+    Ctrl+C), so neither the stages' `except Exception` (which mark one item failed and go on) nor asyncio
+    (which swallows other BaseExceptions raised in its callbacks) catch it: the run stops at once instead
+    of hanging on the dead browser or failing every remaining item."""
+
+    MESSAGE = ("The browser was closed, so the run stopped. Nothing finished is lost: "
+               "run the same command again to continue. (To stop a run, press Ctrl+C in the terminal.)")
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] not in ("Z", "X")  # a zombie is gone too
+    except FileNotFoundError:
+        return False
+    except OSError:  # no /proc (not Linux): fall back to a signal-0 probe
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+
+@contextlib.contextmanager
+def _watch_browser(pid: int | None, every: float = 2.0) -> Iterator[None]:
+    """While the block runs, poll the browser process; if it dies, raise BrowserClosed in the main thread.
+    A call into a dead browser's CDP connection waits forever (seen 2026-11-28), so a check before each call
+    is not enough: a signal interrupts the blocked wait. Main thread only (signal handlers live there)."""
+    if not pid or threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    stop = threading.Event()
+    fired = threading.Event()
+
+    def on_signal(signum, frame):
+        if fired.is_set() and not stop.is_set():
+            raise BrowserClosed(BrowserClosed.MESSAGE)
+
+    def watch():
+        while not stop.wait(every):
+            if not _pid_alive(pid):
+                if not stop.is_set():
+                    fired.set()
+                    signal.pthread_kill(threading.main_thread().ident, signal.SIGUSR1)
+                return
+
+    old = signal.signal(signal.SIGUSR1, on_signal)
+    t = threading.Thread(target=watch, name="browser-watch", daemon=True)
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        signal.signal(signal.SIGUSR1, old)
 
 
 class Pacer:
@@ -190,7 +250,22 @@ def open_browser(cfg: Config, profile: "Path | None" = None) -> Iterator[Browser
     w, h = bcfg.get("window", [1440, 1000])
     profile = profile or cfg.browser_profile
     profile.mkdir(parents=True, exist_ok=True)
-    with SB(uc=True, headed=True, binary_location=bcfg.get("binary"),
-            user_data_dir=str(profile), window_size=f"{w},{h}") as sb:
-        sb.activate_cdp_mode("about:blank")
-        yield Browser(sb, cfg)
+    closed = False
+    try:
+        with SB(uc=True, headed=True, binary_location=bcfg.get("binary"),
+                user_data_dir=str(profile), window_size=f"{w},{h}") as sb:
+            sb.activate_cdp_mode("about:blank")
+            try:
+                with _watch_browser(getattr(sb.driver, "browser_pid", None)):
+                    yield Browser(sb, cfg)
+            except BrowserClosed:
+                closed = True
+                # SeleniumBase's teardown then tries to reconnect for ~60 s before it gives up: say it now
+                print(f"\n*** {BrowserClosed.MESSAGE} ***\n*** Closing (up to a minute)... ***", flush=True)
+                raise
+    except BrowserClosed:
+        raise
+    except Exception:  # SeleniumBase failing to quit a browser that is already gone
+        if not closed:
+            raise
+        raise BrowserClosed(BrowserClosed.MESSAGE) from None

@@ -52,7 +52,7 @@ def profile_for(base: Path, site: str) -> Path:
 
 def _worker(site: str, profile: str, jobs: mp.Queue, results: mp.Queue) -> None:
     from .. import config as config_mod
-    from ..browser import open_browser
+    from ..browser import BrowserClosed, open_browser
     cfg = config_mod.load()
     try:
         with open_browser(cfg, Path(profile)) as br:
@@ -75,6 +75,8 @@ def _worker(site: str, profile: str, jobs: mp.Queue, results: mp.Queue) -> None:
                 results.put(("done", site, a.model_dump_json()))
     except Exception:
         results.put(("fatal", site, traceback.format_exc(limit=2)))
+    except BrowserClosed:  # this site's window was closed by hand: report, so the scheduler does not wait on it
+        results.put(("fatal", site, "the browser window was closed"))
 
 
 def run_parallel(books: list[Book], store: Store, sites: list[str], stems: dict[str, str],

@@ -104,6 +104,8 @@ as `blocked` and the run moves on; the next run retries it. Never install a solv
 
 Stop any time with Ctrl-C, or kill the process. Rerun **the same command**; nothing else is needed.
 
+Closing the Chromium window by hand also stops the run (since 2026-11-28): a watchdog sees the browser process exit, prints "The browser was closed, so the run stopped" at once, and the program exits within about a minute (SeleniumBase's teardown). Before, a call into the dead browser waited forever. With parallel offers only that site's worker stops; the others go on. The browser closing by itself after the Lens step is normal: `wtb identify` then does the catalogue lookups and scoring without it and prints `[i/N]` per photo, then the gate sheet and the `next:` line.
+
 | Stage | What is cached, per item | After a kill, the rerun… |
 |---|---|---|
 | ingest | photo (`ingest`, key = sha256 of the file) + `work/norm/<id>.jpg` | skips every photo already ingested |
