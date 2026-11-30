@@ -97,6 +97,15 @@ def test_earlier_decisions_come_back_and_are_not_rewritten(tmp_path):
     assert dict(store.db.execute("SELECT item_id, updated_at FROM results WHERE stage='review'").fetchall()) == stamp
 
 
+def test_added_book_stays_in_the_batch_of_its_photo(tmp_path):
+    store = Store(tmp_path / "state.db")
+    d = ReviewDecision(book_id="manual-abc", action="exception", photos=["2.jpg"],
+                       overrides={"author": "Eduard Mörike", "title": "Werke"}, decided_at=datetime(2026, 11, 26))
+    store.put(d.book_id, rv.STAGE, rv.VERSION, d)
+    assert "manual-abc" in {b.id for b in rv.apply_decisions([_book(1), _book(2)], store)}
+    assert "manual-abc" not in {b.id for b in rv.apply_decisions([_book(3), _book(4)], store)}
+
+
 def test_identify_gate_goes_stale_when_a_book_changes(tmp_path):
     store = Store(tmp_path / "state.db")
     books = [_book(1), _book(2)]

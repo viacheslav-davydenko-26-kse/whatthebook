@@ -255,6 +255,8 @@ def apply_decisions(books: list[Book], store: Store) -> list[Book]:
                             "AND item_id LIKE 'manual-%' ORDER BY item_id", (STAGE, VERSION)).fetchall()
     for (data,) in rows:
         d = ReviewDecision.model_validate_json(data)
+        if not any(n in by_name for n in d.photos):
+            continue  # added from a photo of another batch: it does not belong to these books
         b = Book(id=d.book_id, photo_ids=[by_name.get(n, n) + "#manual" for n in d.photos],
                  photo_names=d.photos, confidence=1.0,
                  status="exception" if d.action == "exception" else "accepted",
