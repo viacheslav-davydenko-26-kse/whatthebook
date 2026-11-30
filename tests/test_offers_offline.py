@@ -223,7 +223,9 @@ def test_owner_verdicts_confirm_the_edition(tmp_path):
     assert st.NOTE_EDITION in st.book_outcome(book, atts, sites, 3, st.edition_confirmed(store, atts))["notes"]
     verdict(atts[0], "Accept")
     assert not st.edition_confirmed(store, atts)  # one price still without a verdict
-    verdict(atts[1], "Ціна правильна")  # free text counts as accepted
+    verdict(atts[1], "Ціна правильна")  # free text is neither yes nor no: not an acceptance
+    assert not st.edition_confirmed(store, atts)
+    verdict(atts[1], "✓ так")
     oc = st.book_outcome(book, atts, sites, 3, st.edition_confirmed(store, atts))
     assert st.NOTE_EDITION not in oc["notes"] and "пропозицій: 2 з 3" in oc["notes"]
     verdict(atts[1], "Accept", price="9.99")  # the verdict was for another offer

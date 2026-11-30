@@ -157,13 +157,46 @@ class SiteAttempt(BaseModel):
     attempted_at: datetime | None = None
 
 
+ACCEPT_MARKS = ("✓", "✔")
+REJECT_MARKS = ("✗", "✘")
+ACCEPT_WORDS = {"так", "ok", "accept", "yes", "+"}
+REJECT_WORDS = {"x", "х", "ні", "no", "reject", "-"}  # "х" is Cyrillic
+
+
+def verdict_kind(text: str) -> Literal["accept", "reject"] | None:
+    """How a proof-sheet verdict reads: "accept", "reject", or None when it is neither (the import then
+    refuses the sheet). Strict on purpose: free text such as "ні" or "x" must never count as accepted."""
+    v = text.strip()
+    if not v:
+        return None
+    if v.startswith(REJECT_MARKS):
+        return "reject"
+    if v.startswith(ACCEPT_MARKS):
+        return "accept"
+    first = v.split()[0].lower().rstrip(".,:;!")
+    if first in REJECT_WORDS:
+        return "reject"
+    if first in ACCEPT_WORDS and len(v.split()) == 1:
+        return "accept"
+    return None
+
+
+def verdict_reason(text: str) -> str:
+    """A rejection's reason without its marker: "✗ не та ціна" -> "не та ціна", "ні, інше видання" -> "інше видання"."""
+    v = text.strip()
+    if v.startswith(REJECT_MARKS):
+        return v[1:].strip(" ,.:;-")
+    parts = v.split(maxsplit=1)
+    return parts[1].strip(" ,.:;-") if len(parts) > 1 else ""
+
+
 class PriceVerdict(BaseModel):
     """The owner's verdict on one price from the proof sheet (`wtb proof import`). Cached per
     (book_id, "verdict:<site>"); it applies only while the attempt still has the same offer."""
 
     book_id: str
     site: str
-    verdict: str  # as typed: "✓ так", "Accept", free text ...; "✗ ..." rejects the price
+    verdict: str  # as typed; read by verdict_kind(): "✓ так"/"так"/"ok" accept, "✗ ..."/"x"/"ні ..." reject
     comment: str = ""
     price: str = ""
     currency: str = ""
@@ -172,7 +205,7 @@ class PriceVerdict(BaseModel):
 
     @property
     def accepted(self) -> bool:
-        return bool(self.verdict.strip()) and not self.verdict.strip().startswith("✗")
+        return verdict_kind(self.verdict) == "accept"
 
 
 class DriveFile(BaseModel):

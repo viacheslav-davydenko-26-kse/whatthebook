@@ -257,7 +257,7 @@ def capture(batch: str,
                    "again to retry them")
     n_look = _proof_build(cfg, store, priced, proof_path(batch))
     typer.echo(f"proof sheet: {proof_path(batch)} ({n_look} rows need a closer look). Fill `Ваш висновок` "
-               f"for every row (✓, or ✗ and a reason), save, then: uv run wtb confirm capture {batch}")
+               f"for every row (✓ так, or ✗ and a reason; other text is refused), save, then: uv run wtb confirm capture {batch}")
 
 
 @confirm_app.command("capture")

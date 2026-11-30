@@ -11,7 +11,8 @@ Independent evidence per priced screenshot (offline, cached in work/state.db und
 - `Каталог (демо)`: the M5 table with local links (E-G open the screenshot); after writing, the file is
   read back and every link is followed to its screenshot (book, price and OCR must agree);
 - `Перевірка цін`: one row per price with the owner's photo, the page crop, the price crop, every check,
-  and a `Ваш висновок` column; `wtb proof import` turns a "✗" verdict into a price exception, and a book
+  and a `Ваш висновок` column; `wtb proof import` turns a "✗" verdict into a price exception (any text that reads as
+  neither accept nor reject stops the import), and a book
   whose prices are all accepted counts as edition-confirmed (its note "видання не підтверджено" goes)."""
 
 from __future__ import annotations
@@ -279,7 +280,8 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
         ("", ""),
         ("Як перевіряти", "Аркуш «Перевірка цін»: фото власника ↔ сторінка магазину ↔ обведена ціна ↔ число в клітинці. "
                           "Рядки з проблемами — червоні, вгорі. Колонка «Ваш висновок»: оберіть ✓ або ✗; "
-                          "потім `uv run wtb proof import`: ✗ стає винятком (ціна не піде в каталог); якщо всі ціни книги "
+                          "✓ так (або «так», «ok») — прийняти; ✗ … (або «x», «ні …») — відхилити; інший текст програма не прийме. "
+                          "Потім `uv run wtb proof import`: ✗ стає винятком (ціна не піде в каталог); якщо всі ціни книги "
                           "прийнято, видання вважається підтвердженим власником і примітка «видання не "
                           "підтверджено» зникає. Висновки зберігаються: перебудова аркуша їх не стирає."),
         ("Каталог (демо)", "Так виглядатиме таблиця M5. Клітинки ціна 1–3 відкривають локальний скриншот "

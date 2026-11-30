@@ -65,7 +65,7 @@ What to check between the commands:
 | After | Open | Fill in | Then |
 |---|---|---|---|
 | `wtb identify <batch>` | `work/batches/<batch>/review.xlsx` | `action` on every row (the top rows have none yet) | `wtb confirm identify <batch>` |
-| `wtb capture <batch>` | `output/offers/proof-<batch>.xlsx`, sheet `Перевірка цін` | `Ваш висновок` on every row: ✓, or ✗ and a reason | `wtb confirm capture <batch>` |
+| `wtb capture <batch>` | `output/offers/proof-<batch>.xlsx`, sheet `Перевірка цін` | `Ваш висновок` on every row from the dropdown: `✓ так`, or `✗ …` and a reason (other text is refused) | `wtb confirm capture <batch>` |
 | `wtb report <batch>` | `reports/<batch>_<date>/index.html` | nothing: look through it | `wtb confirm report <batch>` |
 
 The proof sheet is written at the very end of `capture`, after the screenshot check (`[i/N] …: ok` lines),

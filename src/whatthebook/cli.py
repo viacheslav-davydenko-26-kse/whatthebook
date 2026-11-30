@@ -559,31 +559,43 @@ def _proof_build(cfg, store, books, path: Path) -> int:
 
 @proof_app.command("import")
 def proof_import(path: Path = PROOF_XLSX):
-    """Read `Ваш висновок` from proof.xlsx and cache every verdict. "✗ ..." makes the price an exception (never
-    priced); any other filled verdict accepts it. A book whose prices are all accepted counts as
-    edition-confirmed: its note "видання не підтверджено" goes. Empty verdicts are left as they are."""
+    """Read `Ваш висновок` from proof.xlsx and cache every verdict. "✓ ..." / "так" / "ok" accepts a price;
+    "✗ ..." / "x" / "ні ..." makes it an exception (never priced); any other text stops the import with nothing
+    recorded. A book whose prices are all accepted counts as edition-confirmed: its note "видання не
+    підтверджено" goes. Empty verdicts are left as they are."""
     cfg, store = _ctx()
     _import_verdicts(store, path)
     typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
 
 
 def _import_verdicts(store, path: Path) -> tuple[int, int, int]:
-    """(accepted, rejected, empty) verdict counts of the proof sheet; verdicts cached, ✗ -> price exception."""
+    """(accepted, rejected, empty) verdict counts of the proof sheet; verdicts cached, a rejection -> price
+    exception. The whole sheet is checked first: one unreadable verdict and nothing is recorded."""
     from datetime import datetime, timezone
     from openpyxl import load_workbook
-    from .models import PriceVerdict, SiteAttempt
+    from .models import PriceVerdict, SiteAttempt, verdict_kind, verdict_reason
     from .stages.offers import STAGE_PREFIX, VERDICT_PREFIX, VERDICT_VERSION, VERSION
-    from .stages.proof import VERDICTS
     ws = load_workbook(path)["Перевірка цін"]
     head = [c.value for c in ws[1]]
     iv, ic, ib, isite = (head.index(k) for k in ("Ваш висновок", "коментар", "book_id", "site"))
-    n_ok = n_bad = n_empty = 0
-    free = []
-    for row in ws.iter_rows(min_row=2, values_only=True):
+    filled, unclear = [], []
+    n_empty = 0
+    for i, row in enumerate(ws.iter_rows(min_row=2, values_only=True), 2):
         v, note = str(row[iv] or "").strip(), str(row[ic] or "").strip()
         if not v:
             n_empty += 1
-            continue
+        elif verdict_kind(v) is None:
+            unclear.append(f"  row {i} ({row[ib]} {row[isite]}): {v!r}")
+        else:
+            filled.append((row, v, note))
+    if unclear:
+        typer.echo(f"{len(unclear)} verdicts are neither accept nor reject (nothing recorded). Use the dropdown: "
+                   "\"✓ так\" accepts; \"✗ ...\" rejects (also accepted: так / ok; x / ні / no + a reason):")
+        for x in unclear:
+            typer.echo(x)
+        raise typer.Exit(1)
+    n_ok = n_bad = 0
+    for row, v, note in filled:
         a = store.get_any(row[ib], STAGE_PREFIX + row[isite], VERSION, SiteAttempt)
         if a is None:
             raise typer.BadParameter(f"no attempt for {row[ib]} on {row[isite]}")
@@ -593,14 +605,10 @@ def _import_verdicts(store, path: Path) -> tuple[int, int, int]:
         if not pv.accepted:
             n_bad += 1
             if a.status == "ok":  # already an exception on a repeated import: nothing to do
-                _price_exception(store, a.book_id, a.site, f"proof sheet: {v[1:].strip()} {note}".strip())
+                _price_exception(store, a.book_id, a.site, f"proof sheet: {verdict_reason(v)} {note}".strip())
             continue
         n_ok += 1
-        if v != VERDICTS[0] and v.lower() not in ("accept", "ok", "так", "✓"):
-            free.append(f"  read as accepted: {a.book_id} {a.site}: {v!r}")
     typer.echo(f"accepted {n_ok}, rejected {n_bad}, no verdict {n_empty}")
-    for x in free:
-        typer.echo(x)
     return n_ok, n_bad, n_empty
 
 
