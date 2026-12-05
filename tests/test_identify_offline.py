@@ -146,3 +146,33 @@ def test_empty_lens_result_is_not_ok():
     from whatthebook.stages.lens import is_empty
     assert is_empty(LensResult(photo_id="x"))
     assert not is_empty(LensResult(photo_id="x", ai_overview="This is X by Y"))
+
+
+def test_volume_part():
+    from whatthebook.stages.resolve import volume_part
+    assert volume_part("Goethes Werke. Hamburger Ausgabe in 14 Bänden – Register") == "register"
+    assert volume_part("Goethes Werke: Hamburger Ausgabe in 14 Bänden – Band 14: Naturwissenschaftliche Schriften II") == "14"
+    assert volume_part("Werke — Erster Band: Fantasiestücke") == volume_part("Werke. 1. Band") == "1"
+    assert volume_part("Heines sämtliche Werke. 12 Bände in 4 Bänden") == ""  # a set, not a part
+    assert volume_part("The Problem of Slavery in the Age of Revolution, 1770–1823") == ""
+
+
+def test_two_parts_of_one_set_are_not_merged():
+    """photos-244: the Register and Band 14 of the Hamburger Ausgabe, shot 39 s apart, became one book."""
+    from datetime import datetime
+
+    from whatthebook.models import Claim, LensResult, Photo, PhotoIdentification
+    from whatthebook.stages.resolve import PhotoEvidence, group_photos
+
+    def ev(name, sec, title):
+        photo = Photo(id=name, path=name, name=name, taken_at=datetime(2026, 11, 24, 13, 51, sec),
+                      width=1, height=1, phash="0" * 16, norm_path=name)
+        claim = Claim(title=title, author="Johann Wolfgang von Goethe", language="de")
+        return PhotoEvidence(photo=photo, lens=LensResult(photo_id=name, status="ok"),
+                             ident=PhotoIdentification(photo_id=name, claim=claim))
+
+    reg = ev("a.jpg", 0, "Goethes Werke. Hamburger Ausgabe in 14 Bänden – Register")
+    b14 = ev("b.jpg", 39, "Goethes Werke: Hamburger Ausgabe in 14 Bänden – Band 14: Naturwissenschaftliche Schriften II")
+    plain = ev("c.jpg", 50, "Goethes Werke. Hamburger Ausgabe")
+    assert len(group_photos([reg, b14], 180)) == 2
+    assert len(group_photos([b14, plain], 180)) == 1  # a photo that names no part still joins its book

@@ -73,6 +73,26 @@ def core_title(t: str) -> str:
     return re.sub(r"\s+", " ", t).strip(" .,:;")
 
 
+ORDINALS = {"erster": 1, "zweiter": 2, "dritter": 3, "vierter": 4, "fünfter": 5, "first": 1, "second": 2,
+            "third": 3, "fourth": 4, "fifth": 5}
+SINGLE_VOLUME_RE = re.compile(
+    r"\b(erster|zweiter|dritter|vierter|fünfter|\d+)\.?\s+band\b|\bband\s+(\d+)\b|"
+    r"\bvol(?:ume)?\.?\s*(\d+)\b|\btom\s+(\d+)\b", re.I)
+
+
+def volume_part(t: str) -> str:
+    """Which part of a multi-volume work a title names, or '' when it names none: 'Band 14',
+    '14. Band', 'Vol. 14' -> '14'; 'Werke – Register' -> 'register' (the text after a dash, up to a colon).
+    A set description such as 'in 14 Bänden' is not a part."""
+    t = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", t or "")
+    m = SINGLE_VOLUME_RE.search(t)
+    if m:
+        v = next(g for g in m.groups() if g)
+        return str(ORDINALS.get(v.lower(), v))
+    tail = re.split(r"\s[—–]\s", t, maxsplit=1)
+    return fold(tail[1].split(":")[0]).strip() if len(tail) > 1 else ""
+
+
 def _same_book(a: PhotoEvidence, b: PhotoEvidence, window_s: int) -> bool:
     ca, cb = a.ident.claim, b.ident.claim
     if not (ca.title and cb.title):
@@ -88,6 +108,9 @@ def _same_book(a: PhotoEvidence, b: PhotoEvidence, window_s: int) -> bool:
         return False
     # token_set lets "Werke" match "Werke, Erster Band"; the exact ratio guards lookalike titles
     # such as "...Age of Revolution" vs "...Age of Emancipation" (both share most tokens).
+    pa, pb = volume_part(ca.title), volume_part(cb.title)
+    if pa and pb and pa != pb:
+        return False  # two parts of one set (Register vs Band 14): different books
     ta_, tb_ = core_title(ca.title), core_title(cb.title)
     if title_sim(ta_, tb_) < 85:
         return False
