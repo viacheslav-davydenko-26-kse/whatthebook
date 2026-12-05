@@ -65,7 +65,7 @@ The goal is to turn photos into `Book` rows with a confidence score, routing any
 - otherwise: `pending_review`
 
 ## 4 review
-- `wtb review export` writes `work/review.xlsx` with one row per `pending_review` book: a thumbnail of the first photo, the photo names, the proposed row, the reasons, the Lens AI Overview excerpt (or match titles) and the top 3 catalogue candidates with scores.
+- `wtb review export` writes `work/review.xlsx` with one row per `pending_review` book: a thumbnail of the first photo, the photo names (the cell links to the first original photo, so a click opens it), the proposed row, the reasons, the Lens AI Overview excerpt (or match titles) and the top 3 catalogue candidates with scores.
 - The editable (yellow) columns are `action` (accept / override / reject, a dropdown) and the override fields: `author`, `title`, `language`, `publisher`, `year`, `year_certain`, `volumes`, `quantity`, `isbn`, `note`. A blank override keeps the proposed value; `override` with no field filled is an error.
 - A year typed in by the reviewer counts as certain (`year_certain = true`, read from the book in hand) unless `year_certain` is set to false.
 - `add` creates a book the pipeline missed (e.g. a stray volume on a spine photo): leave `book_id` blank and fill in `photos` (file names), `author`, `title` and any other fields; it becomes an `accepted` book.

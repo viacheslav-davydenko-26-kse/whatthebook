@@ -127,3 +127,18 @@ def test_free_text_action_is_rejected(tmp_path):
     wb.save(path)
     with pytest.raises(ValueError, match="unknown action"):
         import_review(path, Store(tmp_path / "state.db"))
+
+
+def test_photos_cell_links_to_the_original_photo(tmp_path):
+    img = tmp_path / "IMG 1.jpg"
+    img.write_bytes(b"x")
+    ev = _ev("IMG 1.jpg", 1, "Werke", "Eduard Mörike")
+    ev.photo.path = str(img)
+    pairs = resolve_groups([ev, _ev("gone.jpg", 40, "Other", "Someone")], {})
+    path = tmp_path / "review.xlsx"
+    export_review(pairs, path)
+    ws = load_workbook(path)["review"]
+    col = [c.value for c in ws[1]].index("photos") + 1
+    linked = {ws.cell(row=r, column=col).value: ws.cell(row=r, column=col).hyperlink for r in (2, 3)}
+    assert linked["IMG 1.jpg"].target == img.resolve().as_uri()
+    assert linked["gone.jpg"] is None  # no file on disk: no dead link

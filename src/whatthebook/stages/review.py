@@ -76,6 +76,17 @@ def _thumb(norm_path: str, out_dir: Path) -> Path | None:
     return dst
 
 
+def _photo_link(b: Book, g: list[PhotoEvidence]) -> str | None:
+    """file:// link to the book's first original photo that exists on disk. A cell holds one link, so a
+    book with several photos links its first one; the cell text still lists every name."""
+    paths = {e.photo.name: e.photo.path for e in g}
+    for name in b.photo_names:
+        p = Path(paths.get(name, ""))
+        if paths.get(name) and p.is_file():
+            return p.resolve().as_uri()
+    return None
+
+
 def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path,
                   prefill: dict[str, dict] | None = None, help_lines: list[str] | None = None) -> int:
     """Write the review workbook for the given (book, evidence group) pairs. Returns the row count.
@@ -116,6 +127,11 @@ def export_review(items: list[tuple[Book, list[PhotoEvidence]]], path: Path,
             if h in EDIT_COLS:
                 cell.fill = edit_fill
         dv.add(f"{ws.cell(row=r, column=header.index('action') + 1).coordinate}")
+        link = _photo_link(b, g)
+        if link:
+            cell = ws.cell(row=r, column=header.index("photos") + 1)
+            cell.hyperlink = link
+            cell.font = Font(color="0563C1", underline="single")
         for e in g[:2]:
             t = _thumb(e.photo.norm_path, thumbs)
             if t:
