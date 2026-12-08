@@ -40,6 +40,9 @@ End-to-end order, checks and resume rules: docs/run-guide.md.
 - **Tests:** stay offline; record fixtures, don't hit live sites in default runs.
 - **Workflow:** a milestone is done only after `/verify M<n>` passes (`.claude/skills/verify/`); then update `docs/status.md` and commit via the `commit` skill (Conventional Commits). Stop and report when results contradict the plan.
 
+## Workflow skills (`.claude/skills/`)
+New session or lost context: `/wtb-start` first. Then `/wtb-run-batch`, `/wtb-fix-result`, `/wtb-site-change`, `/wtb-change-code`, `/verify M<n>`; end every session with `/wtb-handoff`.
+
 ## Docs (read on demand)
 - `docs/status.md`: **read first**; milestone progress, open items, next step.
 - `docs/run-guide.md`: how to run the whole pipeline, stop and resume it, troubleshoot.
