@@ -103,9 +103,8 @@ def env(tmp_path, monkeypatch):
     """Batch `shelf`: b1 with 2 prices (distinct screenshots), b2 an exception; the report is built and
     confirmed. Drive is a fake tree."""
     monkeypatch.setenv("WTB_WORK_DIR", str(tmp_path / "work"))
-    monkeypatch.setenv("WTB_INBOX_DIR", str(tmp_path / "inbox"))
-    monkeypatch.setenv("WTB_REPORTS_DIR", str(tmp_path / "reports"))
-    folder = tmp_path / "inbox" / "shelf"
+    monkeypatch.setenv("WTB_BATCHES_DIR", str(tmp_path / "batches"))
+    folder = tmp_path / "batches" / "shelf" / "photos"
     paths = [_jpg(folder / f"{n}.jpg", 40 * n) for n in range(3)]
     ids = [bt.file_id(p) for p in paths]
     store = Store(tmp_path / "work" / "state.db")
@@ -137,7 +136,7 @@ def env(tmp_path, monkeypatch):
 
 def _report(env, confirm=True):
     tmp_path, store, books, *_ = env
-    folder = rp.build(store, tmp_path / "reports", "shelf", books, SITES, 3, "test", day=DAY)
+    folder = rp.build(store, tmp_path / "batches" / "shelf" / "3-report", "shelf", books, SITES, 3, "test", day=DAY)
     if confirm:
         bt.record_gate(store, "shelf", "report", rp.source_fingerprint(store, "shelf", books, SITES, 3), {})
     return folder

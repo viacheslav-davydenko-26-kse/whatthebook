@@ -36,14 +36,19 @@ class Config:
         return self.root / self.raw["paths"]["output_dir"]
 
     @property
-    def inbox_dir(self) -> Path:
-        """`[paths] inbox_dir`: one folder of photos per batch, `inbox/<batch>/` (or $WTB_INBOX_DIR)."""
-        return self.root / (os.environ.get("WTB_INBOX_DIR") or self.raw["paths"].get("inbox_dir", "inbox"))
+    def batches_dir(self) -> Path:
+        """`[paths] batches_dir`: one folder per batch, `batches/<batch>/` (layout.py), or $WTB_BATCHES_DIR."""
+        return self.root / (os.environ.get("WTB_BATCHES_DIR") or self.raw["paths"].get("batches_dir", "batches"))
 
     @property
-    def reports_dir(self) -> Path:
-        """`[paths] reports_dir`: the self-contained report folders (or $WTB_REPORTS_DIR)."""
-        return self.root / (os.environ.get("WTB_REPORTS_DIR") or self.raw["paths"].get("reports_dir", "reports"))
+    def legacy_inbox_dir(self) -> Path:
+        """Before 2026-12-08 photos were in `inbox/<batch>/` (read only by `wtb batch migrate`)."""
+        return self.root / "inbox"
+
+    @property
+    def legacy_reports_dir(self) -> Path:
+        """Before 2026-12-08 reports were in `reports/` (read only by `wtb batch migrate`)."""
+        return self.root / "reports"
 
     @property
     def browser_profile(self) -> Path:

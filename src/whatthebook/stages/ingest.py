@@ -32,6 +32,9 @@ def ingest_photo(path: Path, cfg: Config, store: Store) -> Photo:
     pid = hashlib.sha256(data).hexdigest()[:12]
     cached = store.get(pid, STAGE, VERSION, Photo)
     if cached and Path(cached.norm_path).exists():
+        if cached.path != str(path) and not Path(cached.path).is_file():  # the photo was moved: follow it
+            cached = cached.model_copy(update={"path": str(path)})
+            store.put(pid, STAGE, VERSION, cached)
         return cached
     img = Image.open(path)
     taken = _taken_at(img)

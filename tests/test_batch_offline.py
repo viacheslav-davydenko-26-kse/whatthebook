@@ -160,10 +160,10 @@ def test_batch_name_is_checked():
 
 @pytest.fixture
 def batch_env(tmp_path, monkeypatch):
-    """A scratch work/ and inbox/ with one batch of 2 synthetic photos, and resolve faked (no Lens)."""
+    """A scratch work/ and batches/ with one batch of 2 synthetic photos, and resolve faked (no Lens)."""
     monkeypatch.setenv("WTB_WORK_DIR", str(tmp_path / "work"))
-    monkeypatch.setenv("WTB_INBOX_DIR", str(tmp_path / "inbox"))
-    folder = tmp_path / "inbox" / "b1"
+    monkeypatch.setenv("WTB_BATCHES_DIR", str(tmp_path / "batches"))
+    folder = tmp_path / "batches" / "b1" / "photos"
     folder.mkdir(parents=True)
     for i in range(2):
         Image.fromarray(np.full((20, 30, 3), i * 90, dtype=np.uint8)).save(folder / f"{i}.jpg")
@@ -190,7 +190,7 @@ def test_capture_refuses_without_gate(batch_env):
 
 def test_confirm_identify_records_the_gate_only_on_yes(batch_env):
     tmp_path, store, books = batch_env
-    sheet = tmp_path / "work" / "batches" / "b1" / "review.xlsx"
+    sheet = tmp_path / "batches" / "b1" / "1-identify" / "review.xlsx"
     rv.export_review([(b, []) for b in books], sheet, {"b1": {"action": "accept"}})
     r = CliRunner().invoke(app, ["confirm", "identify", "b1"], input="y\n")
     assert r.exit_code == 1 and "1 rows have no action" in r.output  # b2 still undecided

@@ -15,18 +15,20 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
-# Output layout (see output/README.md, written by `wtb index`):
+# Output layout of the single-stage commands for books in no batch (see output/README.md, written by
+# `wtb index`). A batch's files live in batches/<batch>/ instead (layout.py).
 IDENTIFY_OUT = Path("output/identify")  # stages 0-4: books.csv / books.json / exceptions.csv / summary.json
 OFFERS_OUT = Path("output/offers")      # stages 5-6: attempts/books/exceptions csv, screens/, rejected/, unused/
 LOGS_OUT = Path("output/logs")          # one log per live command, appended run after run
 
 
-def _run_logger(name: str):
-    """Echo to the terminal and append to output/logs/<name>.log, with a header per run."""
+def _run_logger(name: str, logs_dir: Path = LOGS_OUT):
+    """Echo to the terminal and append to <logs_dir>/<name>.log (a batch's logs/ or output/logs), with a
+    header per run."""
     import sys
     from datetime import datetime
-    LOGS_OUT.mkdir(parents=True, exist_ok=True)
-    f = (LOGS_OUT / f"{name}.log").open("a", buffering=1)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    f = (logs_dir / f"{name}.log").open("a", buffering=1)
     f.write(f"\n===== {datetime.now():%Y-%m-%d %H:%M:%S} wtb {' '.join(sys.argv[1:])}\n")
 
     def log(msg: str) -> None:
@@ -271,7 +273,7 @@ def review_import(path: Path | None = None, src: Path = Path(".local/assets/book
     _write_books_report(pairs, IDENTIFY_OUT)
 
 
-def _lens_photos(cfg, store, photos) -> int:
+def _lens_photos(cfg, store, photos, logs_dir: Path = LOGS_OUT) -> int:
     """Stage 1 for the photos with no usable cached Lens result (default query, variant "en"). Chromium
     is opened only if at least one photo needs a query. Returns the number of photos queried."""
     from .models import LensResult
@@ -283,7 +285,7 @@ def _lens_photos(cfg, store, photos) -> int:
         cached = store.get(p.id, lens_stage.stage_name(variant), lens_stage.VERSION, LensResult)
         if not cached or lens_stage.is_empty(cached):
             todo.append(p)
-    log = _run_logger("lens")
+    log = _run_logger("lens", logs_dir)
     log(f"lens: {len(photos) - len(todo)} of {len(photos)} photos cached, {len(todo)} to query"
         + ("" if todo else " (browser not opened)"))
     if not todo:
@@ -344,30 +346,44 @@ def offers(book: list[str] = typer.Option([], help="book id(s); default: every p
            sites: str = typer.Option("", help="comma-separated site modules; default: config [offers].sites"),
            redo: bool = typer.Option(False, help="ignore cached ok/none attempts"),
            limit: int = typer.Option(0, help="only the first N books (0 = all)"),
-           sequential: bool = typer.Option(False, help="one browser, one site at a time (the M2-M4 mode)"),
-           out: Path = OFFERS_OUT):
+           sequential: bool = typer.Option(False, help="one browser, one site at a time (the M2-M4 mode)")):
     """Stages 5-6: cheapest used offer per site (3 sites per book) with a checked screenshot. Live,
     resumable: ok/none attempts are cached; blocked/error ones are retried on the next run.
-    By default each site runs in its own browser in parallel (per-site pacing unchanged)."""
+    By default each site runs in its own browser in parallel (per-site pacing unchanged).
+    A book of a batch is captured into that batch's folder (batches/<batch>/2-capture/), others into
+    output/offers/. For a whole batch use `wtb capture BATCH`."""
+    from .layout import batch_paths
+    from .stages import batch as bt
     cfg, store = _ctx()
-    books = [b for b in _priced_books(store) if not book or b.id in book]
+    # --book: a book of any batch (not only the current list); otherwise every priced book of the current list
+    books = [b for b in _priced_known(store) if b.id in book] if book else _priced_books(store)
     if limit:
         books = books[:limit]
-    _run_offers(cfg, store, books, _sites(cfg, sites), redo, sequential, out)
+    owner = bt.batch_of(store)
+    for name in dict.fromkeys(owner.get(b.id) for b in books):
+        group = [b for b in books if owner.get(b.id) == name]
+        _run_offers(cfg, store, group, _sites(cfg, sites), redo, sequential,
+                    batch_paths(cfg, name) if name else None)
 
 
-def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential: bool, out: Path) -> dict:
-    """Stages 5-6 for `books`, then the offers reports. Screenshot names come from every known book
+def _priced_known(store) -> list:
+    from .stages.batch import known_books
+    from .stages.offers import PRICED_STATUSES
+    return [b for b in known_books(store) if b.status in PRICED_STATUSES]
+
+
+def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential: bool, bp=None) -> dict:
+    """Stages 5-6 for `books`, then the offers reports. With `bp` (a batch's BatchPaths) screenshots, reports
+    and the log go into the batch folder, else into output/. Screenshot names come from every known book
     (all batches), so two batches never share a file name."""
     from .browser import open_browser
-    from .stages.batch import known_books
-    from .stages.offers import PRICED_STATUSES, book_slugs, run_book
-    slugs = book_slugs([b for b in known_books(store) if b.status in PRICED_STATUSES])
+    from .stages.offers import book_slugs, run_book
+    slugs = book_slugs(_priced_known(store))
     for b in books:
         slugs.setdefault(b.id, book_slugs([b])[b.id])
     want = int(cfg.section("offers").get("prices_per_book", 3))
-    dirs = _offer_dirs(cfg, out)
-    log = _run_logger("offers")
+    dirs = _offer_dirs(cfg, bp.capture if bp else OFFERS_OUT)
+    log = _run_logger("offers", bp.logs if bp else LOGS_OUT)
     if not sequential:
         from .stages.parallel import run_parallel
         run_parallel(books, store, site_list, slugs, dirs, cfg.browser_profile, redo=redo, want=want, log=log)
@@ -379,7 +395,7 @@ def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential:
                 if br.give_up:
                     log(br.stop_message())
                     break
-    s = _offers_report(cfg, store, site_list, want, out)
+    s = _offers_report(cfg, store, site_list, want, bp)
     log(f"summary: {s['outcomes']} prices={s['prices_filled']} attempts={s['attempts']}")
     return s
 
@@ -388,11 +404,15 @@ def _run_offers(cfg, store, books, site_list: list[str], redo: bool, sequential:
 def offers_exception(book_id: str, site: str, reason: str = typer.Option(..., help="why the price is rejected")):
     """Reject one captured price after the visual audit (e.g. wrong edition): it is never priced or retried,
     and it is listed in output/offers/exceptions.csv. The screenshot moves to rejected/ for the record."""
+    from .layout import batch_paths
+    from .stages.batch import batch_of
     cfg, store = _ctx()
-    _price_exception(store, book_id, site, reason)
+    name = batch_of(store).get(book_id)
+    _price_exception(store, book_id, site, reason, batch_paths(cfg, name).logs if name else LOGS_OUT)
+    typer.echo(f"then: uv run wtb offers-report{f' --batch {name}' if name else ''}")
 
 
-def _price_exception(store, book_id: str, site: str, reason: str) -> None:
+def _price_exception(store, book_id: str, site: str, reason: str, logs_dir: Path = LOGS_OUT) -> None:
     from .models import SiteAttempt
     from .stages.offers import STAGE_PREFIX, VERSION
     a = store.get_any(book_id, STAGE_PREFIX + site, VERSION, SiteAttempt)
@@ -400,33 +420,50 @@ def _price_exception(store, book_id: str, site: str, reason: str) -> None:
         raise typer.BadParameter(f"no ok attempt for {book_id} on {site}")
     shot = Path(a.screenshot)
     if shot.exists():
-        dst = OFFERS_OUT / "rejected" / shot.name
+        dst = shot.parent.parent / "rejected" / shot.name  # screens/ -> rejected/ of the same capture folder
+        dst.parent.mkdir(parents=True, exist_ok=True)
         shot.rename(dst)
         a.failed_screenshots.append(str(dst))
     a.status = "exception"
     a.notes.append(f"exception: {reason}")
     store.put(book_id, STAGE_PREFIX + site, VERSION, a, status=a.status)
-    _run_logger("offers")(f"{book_id} {site}: {a.price} {a.currency} -> exception ({reason})")
+    _run_logger("offers", logs_dir)(f"{book_id} {site}: {a.price} {a.currency} -> exception ({reason})")
 
 
 @app.command("offers-report")
-def offers_report(sites: str = typer.Option(""), out: Path = OFFERS_OUT):
-    """Rebuild output/offers/*.csv + summary.json and output/index.html from the cache (offline)."""
+def offers_report(sites: str = typer.Option(""),
+                  batch: str = typer.Option("", help="rebuild batches/BATCH/2-capture/ and its index.html")):
+    """Rebuild the offers reports (*.csv, summary.json) and index.html from the cache (offline): of one
+    batch with --batch, else output/offers/ and output/index.html for the current book list."""
+    from .layout import batch_paths
     cfg, store = _ctx()
     site_list = _sites(cfg, sites)
-    s = _offers_report(cfg, store, site_list, int(cfg.section("offers").get("prices_per_book", 3)), out)
+    bp = batch_paths(cfg, batch) if batch else None
+    s = _offers_report(cfg, store, site_list, int(cfg.section("offers").get("prices_per_book", 3)), bp)
     import json
     typer.echo(json.dumps(s, indent=1, ensure_ascii=False))
 
 
-def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> dict:
+def _offers_report(cfg, store, site_list: list[str], want: int, bp=None) -> dict:
+    """The offers reports and index.html: of the batch `bp` (its 2-capture/ and index.html), else of the current
+    book list in output/."""
     import csv
     import json
     from collections import Counter
     from .models import SiteAttempt
-    from .stages.offers import STAGE_PREFIX, VERSION, book_outcome, cover_summary, edition_confirmed, fix_slots
+    from .stages.batch import load_books
+    from .stages.offers import (PRICED_STATUSES, STAGE_PREFIX, VERSION, book_outcome, cover_summary,
+                                edition_confirmed, fix_slots)
+    out = bp.capture if bp else OFFERS_OUT
     out.mkdir(parents=True, exist_ok=True)
-    books = _priced_books(store)
+    all_books = None
+    if bp:
+        all_books = load_books(store, bp.name)
+        if all_books is None:
+            raise typer.BadParameter(f"batch {bp.name!r} has no books yet: run `wtb identify {bp.name}` first")
+        books = [b for b in all_books if b.status in PRICED_STATUSES]
+    else:
+        books = _priced_books(store)
     rows, outcomes = [], []
     for b in books:
         attempts = []
@@ -488,7 +525,10 @@ def _offers_report(cfg, store, site_list: list[str], want: int, out: Path) -> di
                                     for r in att if r["status"] in ("blocked", "error")]}
     write_text(out / "summary.json", json.dumps(summary, indent=1, ensure_ascii=False))
     from .stages.index import write_index
-    write_index(cfg, store, site_list, want)
+    if bp:
+        write_index(cfg, store, site_list, want, books=all_books, out=bp.root, readme=False)
+    else:
+        write_index(cfg, store, site_list, want)
     return summary
 
 
@@ -512,12 +552,21 @@ def _move_unused(store, out: Path, live: set[str]) -> None:
 
 
 @app.command()
-def index():
-    """Rebuild output/index.html and output/README.md: every book with its photos, identification, each
-    site's attempt, price, screenshot and raw pages (offline)."""
+def index(batch: str = typer.Option("", help="write batches/BATCH/index.html for that batch's books")):
+    """Rebuild index.html: every book with its photos, identification, each site's attempt, price, screenshot
+    and raw pages (offline). Without --batch: output/index.html + output/README.md for the current book list."""
+    from .layout import batch_paths
+    from .stages.batch import load_books
     from .stages.index import write_index
     cfg, store = _ctx()
-    typer.echo(write_index(cfg, store, _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))))
+    sites, want = _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))
+    if batch:
+        books = load_books(store, batch)
+        if books is None:
+            raise typer.BadParameter(f"batch {batch!r} has no books yet: run `wtb identify {batch}` first")
+        typer.echo(write_index(cfg, store, sites, want, books=books, out=batch_paths(cfg, batch).root, readme=False))
+    else:
+        typer.echo(write_index(cfg, store, sites, want))
 
 
 proof_app = typer.Typer(no_args_is_help=True, help="Proof sheet: every price -> its screenshot -> same book, same price.")
@@ -528,7 +577,8 @@ PROOF_XLSX = OFFERS_OUT / "proof.xlsx"
 @proof_app.command("build")
 def proof_build(path: Path = PROOF_XLSX):
     """Check every priced screenshot offline (outline in the pixels, OCR of the price and title, link and file
-    name) and write output/offers/proof.xlsx; then read the workbook back and follow every price link."""
+    name) and write output/offers/proof.xlsx; then read the workbook back and follow every price link.
+    For a batch, `wtb capture BATCH` builds batches/BATCH/2-capture/proof.xlsx."""
     cfg, store = _ctx()
     _proof_build(cfg, store, _priced_books(store), path)
 
@@ -539,7 +589,7 @@ def _proof_build(cfg, store, books, path: Path) -> int:
     from .stages.proof import collect, readback, run_proofs, write_workbook
     from .stages.index import book_attempts
     sites, want = _sites(cfg, ""), int(cfg.section("offers").get("prices_per_book", 3))
-    rows = collect(store, books, sites, want)
+    rows = collect(store, books, sites, want, path.parent / "screens")
     run_proofs(store, rows, log=typer.echo)
     notes = {}
     for b in books:
@@ -568,7 +618,7 @@ def proof_import(path: Path = PROOF_XLSX):
     typer.echo("run `wtb offers-report` then `wtb proof build` to refresh")
 
 
-def _import_verdicts(store, path: Path) -> tuple[int, int, int]:
+def _import_verdicts(store, path: Path, logs_dir: Path = LOGS_OUT) -> tuple[int, int, int]:
     """(accepted, rejected, empty) verdict counts of the proof sheet; verdicts cached, a rejection -> price
     exception. The whole sheet is checked first: one unreadable verdict and nothing is recorded."""
     from datetime import datetime, timezone
@@ -605,7 +655,8 @@ def _import_verdicts(store, path: Path) -> tuple[int, int, int]:
         if not pv.accepted:
             n_bad += 1
             if a.status == "ok":  # already an exception on a repeated import: nothing to do
-                _price_exception(store, a.book_id, a.site, f"proof sheet: {verdict_reason(v)} {note}".strip())
+                _price_exception(store, a.book_id, a.site, f"proof sheet: {verdict_reason(v)} {note}".strip(),
+                                 logs_dir)
             continue
         n_ok += 1
     typer.echo(f"accepted {n_ok}, rejected {n_bad}, no verdict {n_empty}")
@@ -708,10 +759,15 @@ app.add_typer(qa_app, name="qa")
 
 
 @qa_app.command("sample")
-def qa_sample(n: int = 24, seed: int = 0, src: Path = OFFERS_OUT / "screens", out: Path = OFFERS_OUT / "qa"):
+def qa_sample(n: int = 24, seed: int = 0, src: Path = OFFERS_OUT / "screens", out: Path = OFFERS_OUT / "qa",
+              batch: str = typer.Option("", help="sample batches/BATCH/2-capture/screens into 2-capture/qa/")):
     """Contact sheets of random screenshots (6 per sheet) for a quick human look."""
     import random
     from PIL import Image, ImageDraw, ImageFont
+    if batch:
+        from .layout import batch_paths
+        bp = batch_paths(config_mod.load(), batch)
+        src, out = bp.screens, bp.capture / "qa"
     files = sorted(src.glob("*.jpg"))
     rnd = random.Random(seed or None)
     pick = sorted(rnd.sample(files, min(n, len(files))))

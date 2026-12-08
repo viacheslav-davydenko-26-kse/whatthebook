@@ -18,6 +18,7 @@ Independent evidence per priced screenshot (offline, cached in work/state.db und
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -174,7 +175,9 @@ class PriceRow:
         return self.link_issues + (self.proof.issues if self.proof else ["не перевірено"])
 
 
-def collect(store, books: list[Book], sites: list[str], want: int) -> list[PriceRow]:
+def collect(store, books: list[Book], sites: list[str], want: int, screens: Path | None = None) -> list[PriceRow]:
+    """One row per price in use. `screens`: the folder every screenshot must be in (the proof sheet's own
+    screens/, e.g. batches/<batch>/2-capture/screens)."""
     slugs = book_slugs(books)
     rows = []
     for n, b in enumerate(books, 1):
@@ -184,8 +187,8 @@ def collect(store, books: list[Book], sites: list[str], want: int) -> list[Price
             p = Path(a.screenshot)
             if not p.exists():
                 r.link_issues.append("файл скриншота не існує")
-            if p.parent.name != "screens":
-                r.link_issues.append("скриншот не в screens/")
+            if p.parent.name != "screens" or (screens is not None and p.parent.resolve() != screens.resolve()):
+                r.link_issues.append(f"скриншот не в {screens or 'screens/'}")
             expect = f"{slugs[b.id]}-{SITE_FILE.get(a.site, a.site)}-{col}.jpg"
             if p.name != expect:
                 r.link_issues.append(f"ім'я файлу {p.name} ≠ {expect}")
@@ -325,7 +328,7 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
         for r in prs:
             c = ws.cell(i, 4 + r.col, float(r.a.price))
             c.number_format = CUR_FMT.get(r.a.currency, f'#,##0.00 "{r.a.currency}"')
-            c.hyperlink = str(Path(r.a.screenshot).resolve().relative_to(base.resolve()))
+            c.hyperlink = Path(os.path.relpath(Path(r.a.screenshot).resolve(), base.resolve())).as_posix()
             c.font = Font(color="0B57D0", underline="single")
         issues = [f"ціна {r.col}: {'; '.join(r.issues)}" for r in prs if r.issues]
         ws.cell(i, 10, "✓" if not issues else " | ".join(issues))
@@ -349,7 +352,7 @@ def write_workbook(store, books: list[Book], rows: list[PriceRow], all_books: li
     order = sorted(rows, key=lambda r: (not r.issues, r.n, r.col))  # problems first
     for r in order:
         pf = r.proof
-        rel = str(Path(r.a.screenshot).resolve().relative_to(base.resolve()))
+        rel = Path(os.path.relpath(Path(r.a.screenshot).resolve(), base.resolve())).as_posix()
         wp.append([r.n, f"{r.book.author}. {r.book.title}", r.book.isbn or "—", f"ціна {r.col}",
                    SITE_NAMES.get(r.a.site, r.a.site), float(r.a.price), pf.price_ocr if pf else "",
                    r.a.visible_price, "✓" if not r.link_issues else "; ".join(r.link_issues),

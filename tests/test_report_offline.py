@@ -34,9 +34,8 @@ def _jpg(path, shade):
 def env(tmp_path, monkeypatch):
     """Batch `shelf` with 3 photos: book b1 (2 photos, 2 prices), b2 (1 photo, exception)."""
     monkeypatch.setenv("WTB_WORK_DIR", str(tmp_path / "work"))
-    monkeypatch.setenv("WTB_INBOX_DIR", str(tmp_path / "inbox"))
-    monkeypatch.setenv("WTB_REPORTS_DIR", str(tmp_path / "reports"))
-    folder = tmp_path / "inbox" / "shelf"
+    monkeypatch.setenv("WTB_BATCHES_DIR", str(tmp_path / "batches"))
+    folder = tmp_path / "batches" / "shelf" / "photos"
     paths = [_jpg(folder / f"{n}.jpg", 40 * n) for n in range(3)]
     ids = [bt.file_id(p) for p in paths]
     store = Store(tmp_path / "work" / "state.db")
@@ -66,7 +65,7 @@ def _confirm(store, books):
 
 
 def _build(tmp_path, store, books):
-    return rp.build(store, tmp_path / "reports", "shelf", books, SITES, 3, "test", day="2026-11-27")
+    return rp.build(store, tmp_path / "batches" / "shelf" / "3-report", "shelf", books, SITES, 3, "test", day="2026-11-27")
 
 
 def test_report_refuses_without_capture_gate(env):
@@ -93,16 +92,16 @@ def test_report_folder_layout_and_relative_links(env):
     assert "http" not in page.split("<main>")[1].replace("https://abebooks/x", "").replace("https://amazon/x", "")
     problems, seen = rp.check_report(folder, store, SITES, 3)
     assert problems == [] and seen["price_cells"] == 2 and seen["xlsx_links"] == 2
-    assert (tmp_path / "reports" / "shelf_2026-11-27.zip").is_file()
+    assert (tmp_path / "batches" / "shelf" / "3-report" / "shelf_2026-11-27.zip").is_file()
 
 
 def test_extracted_zip_at_another_path_passes(env):
     tmp_path, store, books = env
     _build(tmp_path, store, books)
     dest = tmp_path / "elsewhere" / "deep"
-    with zipfile.ZipFile(tmp_path / "reports" / "shelf_2026-11-27.zip") as z:
+    with zipfile.ZipFile(tmp_path / "batches" / "shelf" / "3-report" / "shelf_2026-11-27.zip") as z:
         z.extractall(dest)
-    shutil.rmtree(tmp_path / "reports")  # nothing may point back to the original folder
+    shutil.rmtree(tmp_path / "batches" / "shelf" / "3-report")  # nothing may point back to the original folder
     problems, _ = rp.check_report(dest / "shelf_2026-11-27", store, SITES, 3)
     assert problems == []
 

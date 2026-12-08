@@ -1,6 +1,6 @@
 """Batches and confirmation gates (M7).
 
-A batch is one folder of photos under `inbox/<name>/`. It is registered in work/state.db (stage `batch`)
+A batch is one folder, `batches/<name>/` (layout.py), with its photos in `photos/`. It is registered in work/state.db (stage `batch`)
 with its photos and the short IDs given at the identify gate: `P001…` for photos (by time taken, then
 file name) and `B001…` for books (catalogue order). IDs are never renumbered; new photos and books are
 appended. The batch's book list is cached under stage `books`, item `batch:<name>`.
@@ -90,6 +90,15 @@ def known_books(store: Store) -> list[Book]:
             if b.id not in seen:
                 seen.add(b.id)
                 out.append(b)
+    return out
+
+
+def batch_of(store: Store) -> dict[str, str]:
+    """book id -> the batch it belongs to (a book is in one batch: its id comes from its photos' bytes)."""
+    out: dict[str, str] = {}
+    for r in all_batches(store):
+        for b in load_books(store, r["name"]) or []:
+            out.setdefault(b.id, r["name"])
     return out
 
 

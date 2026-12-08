@@ -1,4 +1,4 @@
-"""The batch flow (M7): `inbox/<batch>/` → identify → confirm → capture → confirm (→ report, publish).
+"""The batch flow (M7): `batches/<batch>/photos/` → identify → confirm → capture → confirm (→ report, publish).
 
     wtb identify BATCH            stages 0-4; writes the gate sheet with every book
     wtb confirm identify BATCH    reads the sheet; every book needs an action; asks; records gate 2.1
@@ -9,9 +9,12 @@
     wtb publish BATCH             needs gate 'report'; Drive folder BATCH/: screenshots/ + table-online.xlsx (asks)
     wtb report-check DIR          the link and sha256 check of a report folder at any path (e.g. an unzipped copy)
     wtb status BATCH              which gates are done, stale or pending, and the next command
-    wtb batch adopt NAME --from DIR   copy an existing photo folder into inbox/NAME/ (the cache is reused)
+    wtb batch adopt NAME --from DIR   copy an existing photo folder into batches/NAME/photos/ (the cache is reused)
+    wtb batch migrate             move files of the pre-2026-12-08 layout (inbox/, work/batches/, output/offers/,
+                                  reports/) into batches/<batch>/
 
-Every command can be killed and run again. A gate is recorded only after the owner answers yes."""
+Every file of a batch is in batches/<batch>/ (layout.py, and its README.md). Every command can be killed and
+run again. A gate is recorded only after the owner answers yes."""
 
 from __future__ import annotations
 
@@ -22,12 +25,15 @@ from pathlib import Path
 
 import typer
 
-from .cli import (BOOKS_STAGE, BOOKS_VERSION, IDENTIFY_OUT, OFFERS_OUT, _ctx, _import_verdicts, _lens_photos,
-                  _offers_report, _photo_paths, _proof_build, _resolve_all_photos, _run_offers, _sites,
-                  _write_books_report, app)
+from .cli import (BOOKS_STAGE, BOOKS_VERSION, _ctx, _import_verdicts, _lens_photos, _offers_report, _photo_paths,
+                  _proof_build, _resolve_all_photos, _run_offers, _sites, _write_books_report, app)
+from .fsutil import write_text
+from .layout import batch_paths
+from .layout import readme as batch_readme
 from .stages import batch as bt
 
-batch_app = typer.Typer(no_args_is_help=True, help="Batches: one folder of photos per batch in inbox/<name>/.")
+batch_app = typer.Typer(no_args_is_help=True, help="Batches: one folder per batch, batches/<name>/ (photos in "
+                                                   "batches/<name>/photos/).")
 app.add_typer(batch_app, name="batch")
 confirm_app = typer.Typer(no_args_is_help=True, help="Confirmation gates of a batch (asks before recording).")
 app.add_typer(confirm_app, name="confirm")
@@ -48,8 +54,11 @@ GATE_HELP = [
 
 def _folder(cfg, batch: str) -> Path:
     bt.check_name(batch)
-    folder = cfg.inbox_dir / batch
+    folder = batch_paths(cfg, batch).photos
     if not folder.is_dir():
+        if (cfg.legacy_inbox_dir / batch).is_dir():
+            raise typer.BadParameter(f"{batch!r} is still in the old layout ({cfg.legacy_inbox_dir / batch}): "
+                                     f"run `wtb batch migrate` first")
         raise typer.BadParameter(f"{folder} does not exist: put the batch's photos in it first")
     if not _photo_paths(folder):
         raise typer.BadParameter(f"{folder} has no photos (.jpg/.jpeg/.png/.webp)")
@@ -64,11 +73,11 @@ def _books(store, batch: str):
 
 
 def gate_sheet_path(cfg, batch: str) -> Path:
-    return cfg.work_dir / "batches" / batch / "review.xlsx"
+    return batch_paths(cfg, batch).gate_sheet
 
 
-def proof_path(batch: str) -> Path:
-    return OFFERS_OUT / f"proof-{batch}.xlsx"  # next to screens/: its links are relative to output/offers
+def proof_path(cfg, batch: str) -> Path:
+    return batch_paths(cfg, batch).proof_sheet  # next to screens/: its links are relative to 2-capture/
 
 
 def _want(cfg) -> int:
@@ -100,11 +109,11 @@ def _fail(e: Exception):
 
 @batch_app.command("adopt")
 def batch_adopt(name: str, src: Path = typer.Option(..., "--from", help="an existing folder of photos")):
-    """Copy the photos of `src` into inbox/NAME/ and register the batch. Photos are keyed by their bytes,
+    """Copy the photos of `src` into batches/NAME/photos/ and register the batch. Photos are keyed by their bytes,
     so every cached Lens result, lookup, decision, price and upload is reused: nothing is re-run."""
     cfg, store = _ctx()
     bt.check_name(name)
-    dst = cfg.inbox_dir / name
+    dst = batch_paths(cfg, name).photos
     dst.mkdir(parents=True, exist_ok=True)
     copied = same = 0
     for p in _photo_paths(src):
@@ -120,6 +129,7 @@ def batch_adopt(name: str, src: Path = typer.Option(..., "--from", help="an exis
         copied += 1
     bt.register(store, name, dst)
     typer.echo(f"batch {name!r}: {copied} photos copied, {same} already there -> {dst}")
+    _write_readme(cfg, store, name)
     typer.echo(f"next: uv run wtb identify {name}")
 
 
@@ -133,26 +143,101 @@ def batch_list():
         typer.echo(f"{r['name']:20} {len(r.get('photos', {})):4} photos with IDs  {gates}")
 
 
+def _other_wtb_runs() -> list[str]:
+    """Command lines of other running `wtb` processes (a live capture still writes into the old folders)."""
+    import os
+    out = []
+    for d in Path("/proc").glob("[0-9]*"):
+        if d.name == str(os.getpid()) or d.name == str(os.getppid()):
+            continue
+        try:
+            cmd = (d / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            continue
+        if "/wtb " in f"{cmd} " or cmd.startswith("wtb ") or " wtb " in f" {cmd} ":
+            if "batch migrate" not in cmd:
+                out.append(f"{d.name}: {cmd[:120]}")
+    return out
+
+
+@batch_app.command("migrate")
+def batch_migrate(dry_run: bool = typer.Option(False, "--dry-run", help="only print what would move")):
+    """Move every batch's files from the old layout (inbox/, work/batches/, output/offers/, reports/) into
+    batches/<batch>/ and rewrite the cached paths. Backs up work/state.db first; gates stay confirmed; a
+    second run does nothing. Refuses while another wtb command runs."""
+    import sqlite3
+    from datetime import datetime
+    from .cli import OFFERS_OUT
+    from .stages import migrate as mg
+    cfg, store = _ctx()
+    pl = mg.plan(cfg, store, OFFERS_OUT)
+    by_kind = Counter(("screenshot" if dst.parent.name in mg.SHOT_DIRS else
+                       "proof image" if dst.parent.name == "proof" else
+                       "photo" if dst.parent.name == "photos" else
+                       "report" if dst.parent.name == "3-report" else "file") for _, dst in pl.moves + pl.copies)
+    typer.echo(f"to move: {len(pl.moves)} ({', '.join(f'{k} {v}' for k, v in sorted(by_kind.items())) or 'nothing'}); "
+               f"photos copied from outside inbox/: {len(pl.copies)}; cached paths rewritten: "
+               f"{len(pl.attempts)} site attempts, {len(pl.photos)} photos, {len(pl.folders)} batch folders")
+    for x in pl.skipped:
+        typer.echo(f"  skip {x}")
+    if dry_run:
+        for src, dst in (pl.moves + pl.copies)[:15]:
+            typer.echo(f"  {src} -> {dst}")
+        return
+    if not (pl.moves or pl.copies or pl.attempts or pl.photos or pl.folders):
+        typer.echo("nothing to migrate")
+    else:
+        if others := _other_wtb_runs():
+            _fail(ValueError("another wtb command is running (it may still write into the old folders): "
+                             + "; ".join(others) + ". Run this again after it ends"))
+        bak = cfg.work_dir / f"state.db.bak-{datetime.now():%Y-%m-%d-%H%M}-before-batch-layout"
+        with sqlite3.connect(bak) as dst:
+            store.db.backup(dst)
+        typer.echo(f"backup: {bak}")
+        mg.apply(pl, cfg, store)
+        typer.echo(f"moved {len(pl.moves)}, copied {len(pl.copies)}")
+    sites, want = _sites(cfg, ""), _want(cfg)
+    from .stages.index import write_index
+    for reg in bt.all_batches(store):
+        name, bp = reg["name"], batch_paths(cfg, reg["name"])
+        books = bt.load_books(store, name)
+        if books is None:
+            typer.echo(f"  {name}: no books yet")
+            _write_readme(cfg, store, name)
+            continue
+        if not (bp.identify / "books.csv").exists():
+            _write_books_report([(b, []) for b in books], bp.identify)
+        if bt.gate(store, name, "identify"):
+            _offers_report(cfg, store, sites, want, bp)
+        else:
+            write_index(cfg, store, sites, want, books=books, out=bp.root, readme=False)
+        _write_readme(cfg, store, name)
+        lines, nxt = _status(cfg, store, name)
+        typer.echo(f"  {name}: {bp.root} ({'; '.join(x.split()[1] + ' ' + x.split()[2] for x in lines[:3])}); "
+                   f"next: {nxt}")
+
+
 # --- gate 2.1 ---------------------------------------------------------------------------------------
 
 @app.command("identify")
 def identify_batch(batch: str, offline: bool = typer.Option(False, help="cached Lens and lookups only")):
-    """Stages 0-4 for inbox/BATCH/: ingest, Lens (only photos not cached; the browser opens only then),
-    lookups, scoring, grouping. Writes the gate sheet work/batches/BATCH/review.xlsx with every book."""
+    """Stages 0-4 for batches/BATCH/photos/: ingest, Lens (only photos not cached; the browser opens only then),
+    lookups, scoring, grouping. Writes the gate sheet batches/BATCH/1-identify/review.xlsx with every book."""
     from .models import ReviewDecision
     from .stages import review as rv
     from .stages.ingest import ingest as run_ingest
     cfg, store = _ctx()
+    bp = batch_paths(cfg, batch)
     folder = _folder(cfg, batch)
     bt.register(store, batch, folder)
     photos = run_ingest(_photo_paths(folder), cfg, store)
     typer.echo(f"ingested {len(photos)} photos from {folder}")
     if not offline:
-        _lens_photos(cfg, store, photos)
+        _lens_photos(cfg, store, photos, bp.logs)
     cfg, store, pairs, missing = _resolve_all_photos(folder, offline)
     books = [b for b, _ in pairs]
     bt.save_books(store, batch, books)
-    summary = _write_books_report(pairs, IDENTIFY_OUT)
+    summary = _write_books_report(pairs, bp.identify)
     prefill = {}
     for b in books:
         d = store.get(b.id, rv.STAGE, rv.VERSION, ReviewDecision)
@@ -172,12 +257,13 @@ def identify_batch(batch: str, offline: bool = typer.Option(False, help="cached 
     state = bt.gate_state(store, batch, "identify", bt.identify_fingerprint(books))
     if state == "done":
         typer.echo("gate 2.1 already confirmed for exactly these books")
+    _write_readme(cfg, store, batch)
     typer.echo(f"next: fill in the sheet, save it, then: uv run wtb confirm identify {batch}")
 
 
 @confirm_app.command("identify")
 def confirm_identify(batch: str, path: Path | None = typer.Option(None, help="the gate sheet (default: "
-                                                                          "work/batches/BATCH/review.xlsx)")):
+                                                                          "batches/BATCH/1-identify/review.xlsx)")):
     """Gate 2.1: import the gate sheet (every book must have an action), show the final split, ask, record."""
     from .stages.ingest import ingest as run_ingest
     from .stages.offers import PRICED_STATUSES
@@ -202,7 +288,7 @@ def confirm_identify(batch: str, path: Path | None = typer.Option(None, help="th
     cfg, store, pairs, _ = _resolve_all_photos(folder, True)  # offline: identify cached every answer
     books = [b for b, _ in pairs]
     bt.save_books(store, batch, books)
-    _write_books_report(pairs, IDENTIFY_OUT)
+    _write_books_report(pairs, batch_paths(cfg, batch).identify)
     pending = [b for b in books if b.status == "pending_review"]
     if pending:
         typer.echo(f"{len(pending)} books are still pending review:")
@@ -230,6 +316,7 @@ def confirm_identify(batch: str, path: Path | None = typer.Option(None, help="th
               zip(_photo_paths(folder), run_ingest(_photo_paths(folder), cfg, store))]
     reg = bt.assign_ids(store, batch, photos, books)
     typer.echo(f"IDs: {len(reg['photos'])} photos (P…), {len(reg['books'])} books (B…)")
+    _write_readme(cfg, store, batch)
     typer.echo(f"next: uv run wtb capture {batch}")
 
 
@@ -240,8 +327,8 @@ def capture(batch: str,
             sites: str = typer.Option("", help="comma-separated site modules; default: config [offers].sites"),
             redo: bool = typer.Option(False, help="ignore cached ok/none attempts"),
             sequential: bool = typer.Option(False, help="one browser, one site at a time")):
-    """Stages 5-6 for the batch's confirmed books (needs gate 2.1), then the proof sheet
-    output/offers/proof-BATCH.xlsx. Live, resumable: cached attempts are not repeated."""
+    """Stages 5-6 for the batch's confirmed books (needs gate 2.1): screenshots into batches/BATCH/2-capture/,
+    then the proof sheet batches/BATCH/2-capture/proof.xlsx. Live, resumable: cached attempts are not repeated."""
     from .stages.offers import PRICED_STATUSES
     cfg, store = _ctx()
     books = _books(store, batch)
@@ -251,12 +338,13 @@ def capture(batch: str,
         _fail(e)
     _activate(store, books)
     priced = [b for b in books if b.status in PRICED_STATUSES]
-    s = _run_offers(cfg, store, priced, _sites(cfg, sites), redo, sequential, OFFERS_OUT)
+    s = _run_offers(cfg, store, priced, _sites(cfg, sites), redo, sequential, batch_paths(cfg, batch))
     if s["blocked_or_error"]:
         typer.echo(f"{len(s['blocked_or_error'])} site attempts blocked or failed: run `wtb capture {batch}` "
                    "again to retry them")
-    n_look = _proof_build(cfg, store, priced, proof_path(batch))
-    typer.echo(f"proof sheet: {proof_path(batch)} ({n_look} rows need a closer look). Fill `Ваш висновок` "
+    n_look = _proof_build(cfg, store, priced, proof_path(cfg, batch))
+    _write_readme(cfg, store, batch)
+    typer.echo(f"proof sheet: {proof_path(cfg, batch)} ({n_look} rows need a closer look). Fill `Ваш висновок` "
                f"for every row (✓ так, or ✗ and a reason; other text is refused), save, then: uv run wtb confirm capture {batch}")
 
 
@@ -273,16 +361,17 @@ def confirm_capture(batch: str, path: Path | None = typer.Option(None, help="the
         bt.require(store, batch, "identify", bt.identify_fingerprint(books), f"wtb confirm identify {batch}")
     except bt.GateError as e:
         _fail(e)
-    path = path or proof_path(batch)
+    bp = batch_paths(cfg, batch)
+    path = path or bp.proof_sheet
     if not path.exists():
         raise typer.BadParameter(f"{path} not found: run `wtb capture {batch}` first")
     _activate(store, books)
-    n_ok, n_bad, n_empty = _import_verdicts(store, path)
+    n_ok, n_bad, n_empty = _import_verdicts(store, path, bp.logs)
     if n_empty:
         typer.echo(f"{n_empty} prices have no verdict yet: fill them in and run this again (nothing recorded)")
         raise typer.Exit(1)
     sites, want = _sites(cfg, ""), _want(cfg)
-    s = _offers_report(cfg, store, sites, want, OFFERS_OUT)  # a ✗ became a price exception: refresh
+    s = _offers_report(cfg, store, sites, want, bp)  # a ✗ became a price exception: refresh
     used = bt.used_attempts(store, books, sites, want)
     unverified = []
     for b, a in used:
@@ -311,6 +400,7 @@ def confirm_capture(batch: str, path: Path | None = typer.Option(None, help="the
     else:
         bt.record_gate(store, batch, "capture", fp, {"prices": len(used), "books_priced": priced_books,
                                                      "outcomes": s["outcomes"]})
+    _write_readme(cfg, store, batch)
     typer.echo(f"next: uv run wtb report {batch}")
 
 
@@ -337,14 +427,14 @@ def _print_check(problems: list[str], seen: dict) -> None:
 
 @app.command("report")
 def report(batch: str, day: str = typer.Option("", help="YYYY-MM-DD in the folder name (default: today)")):
-    """The self-contained report folder reports/BATCH_DATE/ (index.html, table.xlsx, photos/P###,
+    """The self-contained report folder batches/BATCH/3-report/BATCH_DATE/ (index.html, table.xlsx, photos/P###,
     screenshots/B###_*) and its .zip, from the cache only (needs gate 2.2). Then checks the folder."""
     from importlib.metadata import version
     from .stages import report as rp
     cfg, store = _ctx()
     books, sites, want = _report_inputs(cfg, store, batch)
     try:
-        folder = rp.build(store, cfg.reports_dir, batch, books, sites, want, version("whatthebook"), day or None)
+        folder = rp.build(store, batch_paths(cfg, batch).report, batch, books, sites, want, version("whatthebook"), day or None)
     except ValueError as e:
         _fail(e)
     man = json.loads((folder / "manifest.json").read_text())
@@ -356,6 +446,7 @@ def report(batch: str, day: str = typer.Option("", help="YYYY-MM-DD in the folde
     problems, seen = rp.check_report(folder, store, sites, want)
     problems += rp.check_zip(zpath)
     _print_check(problems, seen)
+    _write_readme(cfg, store, batch)
     if problems:
         raise typer.Exit(1)
     typer.echo(f"open {folder / 'index.html'}, then: uv run wtb confirm report {batch}")
@@ -389,9 +480,9 @@ def confirm_report(batch: str):
     from .stages import report as rp
     cfg, store = _ctx()
     books, sites, want = _report_inputs(cfg, store, batch)
-    folder = rp.latest_report(cfg.reports_dir, batch)
+    folder = rp.latest_report(batch_paths(cfg, batch).report, batch)
     if folder is None:
-        _fail(ValueError(f"no report folder for {batch!r} in {cfg.reports_dir}: run `wtb report {batch}`"))
+        _fail(ValueError(f"no report folder for {batch!r} in {batch_paths(cfg, batch).report}: run `wtb report {batch}`"))
     man = json.loads((folder / "manifest.json").read_text())
     fp = rp.source_fingerprint(store, batch, books, sites, want)
     if man["source_fingerprint"] != fp:
@@ -412,6 +503,7 @@ def confirm_report(batch: str):
     else:
         bt.record_gate(store, batch, "report", fp, {**c, "folder": folder.name,
                                                     "zip_sha256": rp.sha256(zpath)})
+    _write_readme(cfg, store, batch)
     typer.echo(f"report: {folder} and {zpath.name}")
 
 
@@ -430,9 +522,9 @@ def publish(batch: str,
     from .stages import upload as up
     cfg, store = _ctx()
     books, sites, want = _report_inputs(cfg, store, batch)
-    folder = rp.latest_report(cfg.reports_dir, batch)
+    folder = rp.latest_report(batch_paths(cfg, batch).report, batch)
     if folder is None:
-        _fail(ValueError(f"no report folder for {batch!r} in {cfg.reports_dir}: run `wtb report {batch}`"))
+        _fail(ValueError(f"no report folder for {batch!r} in {batch_paths(cfg, batch).report}: run `wtb report {batch}`"))
     fp = rp.source_fingerprint(store, batch, books, sites, want)
     try:
         bt.require(store, batch, "report", fp, f"wtb confirm report {batch}")
@@ -583,6 +675,7 @@ def publish(batch: str,
                              "drive_name": book.path, "drive_id": book.id, "price_links": n_links,
                              "screenshots": len(placed), "opened": min(check, len(placed)),
                              "sharing": "folder" if folder_shared else "files"})
+    _write_readme(cfg, store, batch)
     typer.echo(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "
                f"local copy {online}")
 
@@ -593,7 +686,7 @@ def _publish_state(store, cfg, batch: str) -> str:
     rec = pb.last(store, batch)
     if rec is None:
         return "pending"
-    folder = rp.latest_report(cfg.reports_dir, batch)
+    folder = rp.latest_report(batch_paths(cfg, batch).report, batch)
     online = folder / pb.ONLINE_NAME if folder else None
     if folder is None or rec["report"] != folder.name or not online.is_file() or rp.sha256(online) != rec["table_sha256"]:
         return "stale"
@@ -602,32 +695,54 @@ def _publish_state(store, cfg, batch: str) -> str:
 
 # --- status -----------------------------------------------------------------------------------------
 
-@app.command("status")
-def status(batch: str):
-    """Gates of the batch (done / stale / pending) and the next command."""
-    cfg, store = _ctx()
-    reg = bt.registry(store, batch)
-    if reg is None:
-        typer.echo(f"batch {batch!r} is not registered: put photos in {cfg.inbox_dir / batch}/ and run "
-                   f"`wtb identify {batch}`")
-        raise typer.Exit(1)
+def _status(cfg, store, batch: str) -> tuple[list[str], str]:
+    """(one line per gate and publish, the next command) of a registered batch."""
+    from .stages.publish import last as last_publish
+    from .stages.report import source_fingerprint
     books = bt.load_books(store, batch) or []
     sites, want = _sites(cfg, ""), _want(cfg)
     states = {"identify": bt.gate_state(store, batch, "identify", bt.identify_fingerprint(books)),
               "capture": bt.gate_state(store, batch, "capture", bt.capture_fingerprint(store, books, sites, want))}
-    from .stages.report import source_fingerprint
     states["report"] = bt.gate_state(store, batch, "report", source_fingerprint(store, batch, books, sites, want))
-    typer.echo(f"batch {batch}: {reg['folder']}, {len(books)} books, {len(reg.get('photos', {}))} photos with IDs")
+    lines = []
     for g, st in states.items():
         at = (bt.gate(store, batch, g) or {}).get("confirmed_at", "")[:16]
-        typer.echo(f"  gate {g:9} {st:8} {at}")
-    from .stages.publish import last as last_publish
+        lines.append(f"gate {g:9} {st:8} {at}")
     pub = _publish_state(store, cfg, batch)
-    typer.echo(f"  publish      {pub:8} {(last_publish(store, batch) or {}).get('published_at', '')[:16]}")
+    lines.append(f"publish      {pub:8} {(last_publish(store, batch) or {}).get('published_at', '')[:16]}")
     nxt = (f"wtb identify {batch}" if not books else
            f"wtb confirm identify {batch}" if states["identify"] != "done" else
            f"wtb capture {batch}, then wtb confirm capture {batch}" if states["capture"] != "done" else
            f"wtb report {batch}, then wtb confirm report {batch}" if states["report"] != "done" else
            f"wtb publish {batch}" if pub != "done" else
            "nothing: the report is confirmed and published")
+    return lines, nxt
+
+
+def _write_readme(cfg, store, batch: str) -> Path:
+    """batches/BATCH/README.md: the folder map and where the batch stands."""
+    bp = batch_paths(cfg, batch)
+    lines, nxt = _status(cfg, store, batch) if bt.registry(store, batch) else ([], f"wtb identify {batch}")
+    bp.root.mkdir(parents=True, exist_ok=True)
+    write_text(bp.readme, batch_readme(bp, [*lines, f"next: {nxt}"]))
+    return bp.readme
+
+
+@app.command("status")
+def status(batch: str):
+    """Gates of the batch (done / stale / pending), the next command, and where its files are. Also rewrites
+    batches/BATCH/README.md."""
+    cfg, store = _ctx()
+    reg = bt.registry(store, batch)
+    if reg is None:
+        typer.echo(f"batch {batch!r} is not registered: put photos in {batch_paths(cfg, batch).photos}/ and run "
+                   f"`wtb identify {batch}`")
+        raise typer.Exit(1)
+    books = bt.load_books(store, batch) or []
+    lines, nxt = _status(cfg, store, batch)
+    typer.echo(f"batch {batch}: {batch_paths(cfg, batch).root}, {len(books)} books, "
+               f"{len(reg.get('photos', {}))} photos with IDs")
+    for line in lines:
+        typer.echo(f"  {line}")
     typer.echo(f"next: {nxt}")
+    _write_readme(cfg, store, batch)

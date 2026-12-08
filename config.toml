@@ -3,8 +3,7 @@
 [paths]
 work_dir = "work"
 output_dir = "output"
-inbox_dir = "inbox"       # inbox/<batch>/: one folder of photos per batch (M7)
-reports_dir = "reports"   # reports/<batch>_<date>/: the self-contained report folders (M8)
+batches_dir = "batches"   # batches/<batch>/: everything of one batch (photos, gate sheets, screenshots, report); layout.py
 browser_profile = ".browser-profile"
 
 [browser]
