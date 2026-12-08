@@ -31,8 +31,8 @@
 - Golden-file tests compare values, formats and hyperlinks. See [../testing.md](../testing.md).
 
 ## Report folder (M8, `stages/report.py`)
-- `wtb report BATCH` (needs gate 2.2) builds `reports/<batch>_<YYYY-MM-DD>/` from the cache only, then zips it to
-  `reports/<batch>_<YYYY-MM-DD>.zip` (one top folder; JPEGs and the workbook stored, text deflated). It is built
+- `wtb report BATCH` (needs gate 2.2) builds `batches/<batch>/3-report/<batch>_<YYYY-MM-DD>/` from the cache only, then zips it
+  to `batches/<batch>/3-report/<batch>_<YYYY-MM-DD>.zip` (one top folder; JPEGs and the workbook stored, text deflated). It is built
   in `.<name>.part/` and renamed into place, so a kill never leaves a half-written report.
 - `table.xlsx` is the same `collect`/`write` as `wtb export`; only each price cell's link differs
   (`screenshots/B###_<file>`, relative to the workbook) plus column K `фото` (the book's photo IDs). The `meta`
@@ -57,7 +57,7 @@ is one folder online, like the report folder locally.
 ```
 <shared folder>/
   <report>/                      config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>; or "{batch}", "{date}"
-    screenshots/B###_<file>.jpg  the report's screenshots, same layout as reports/<batch>_<date>/screenshots/
+    screenshots/B###_<file>.jpg  the report's screenshots, same layout as the report's screenshots/
     table-online.xlsx            table.xlsx, price links -> the files above
 ```
 

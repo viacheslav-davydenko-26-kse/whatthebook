@@ -26,24 +26,42 @@ If a site shows a cookie banner or a location prompt the first time, answer it b
 
 ## 2. The batch flow (M7, M8)
 
-Put one folder of photos in `inbox/<batch>/` (the folder name is the batch name: letters, digits, `.`,
+Put the photos in `batches/<batch>/photos/` (the folder name is the batch name: letters, digits, `.`,
 `_`, `-`). Then run these commands in order. Each one tells you the next. `uv run wtb status <batch>` shows
 which gates are done at any point.
 
+**Everything of a batch is in `batches/<batch>/`** (since 2026-12-08; `src/whatthebook/layout.py`), and its
+`README.md` maps it and says where the batch stands:
+
+```
+batches/<batch>/
+  README.md, index.html   the map and the gates; one card per book (photo → identification → sites → screenshots)
+  photos/                 the input
+  1-identify/             review.xlsx (gate 2.1) + review_thumbs/, books.csv, books.json, exceptions.csv, summary.json
+  2-capture/              proof.xlsx (gate 2.2) + proof/, screens/ (priced screenshots), rejected/, unused/, qa/,
+                          attempts.csv, books.csv, exceptions.csv, summary.json
+  3-report/               <batch>_<YYYY-MM-DD>/ and .zip (the deliverable)
+  logs/                   lens.log, offers.log: every live run of this batch, appended
+```
+
+Batches made before 2026-12-08 were spread over `inbox/`, `work/batches/`, `output/offers/` and `reports/`:
+`uv run wtb batch migrate --dry-run` shows what would move, `uv run wtb batch migrate` moves it (it refuses
+while another `wtb` command runs, backs up `work/state.db` first, and keeps the gates confirmed).
+
 | Step | Command | Live? | What you do |
 |---|---|---|---|
-| 1 identify | `uv run wtb identify BATCH` | yes (Lens, only for photos not cached; the browser opens only then) | wait; it writes the gate sheet `work/batches/BATCH/review.xlsx` with **every** book |
+| 1 identify | `uv run wtb identify BATCH` | yes (Lens, only for photos not cached; the browser opens only then) | wait; it writes the gate sheet `batches/BATCH/1-identify/review.xlsx` with **every** book |
 | 2 gate 2.1 | open the gate sheet, give every row an `action` (rows the program is sure about say `accept` already; check them; the rows on top are the ones it is unsure about), save, then `uv run wtb confirm identify BATCH` | no | read the split it prints (priced / exceptions / rejected), answer `y` |
-| 3 capture | `uv run wtb capture BATCH` | yes (5 shops in parallel) | wait; it ends by writing the proof sheet `output/offers/proof-BATCH.xlsx`. If sites were blocked, run it again |
+| 3 capture | `uv run wtb capture BATCH` | yes (5 shops in parallel) | wait; it ends by writing the proof sheet `batches/BATCH/2-capture/proof.xlsx`. If sites were blocked, run it again |
 | 4 gate 2.2 | fill `Ваш висновок` for every row of the proof sheet (`✓ так`, or `✗ …` and a reason, from the dropdown; other text is refused), save, then `uv run wtb confirm capture BATCH` | no | read the counts, answer `y`. If you rejected a price, run `capture` again (it tries the next site) and confirm again |
-| 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `reports/BATCH_YYYY-MM-DD/` and `reports/BATCH_YYYY-MM-DD.zip`, then checks every link and file (must say 0 problems) |
-| 6 confirm report | open `reports/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
+| 5 report | `uv run wtb report BATCH` | no (seconds) | it builds `batches/BATCH/3-report/BATCH_YYYY-MM-DD/` and its `.zip`, then checks every link and file (must say 0 problems) |
+| 6 confirm report | open `batches/BATCH/3-report/BATCH_YYYY-MM-DD/index.html` and `table.xlsx`, then `uv run wtb confirm report BATCH` | no | it re-checks the newest folder; answer `y` |
 | 7 publish | `uv run wtb publish BATCH` | yes (Drive, rclone) | it **asks** before creating the Drive folder `BATCH_YYYY-MM-DD/` in the shared folder, uploading the screenshots into `BATCH_YYYY-MM-DD/screenshots/` and sharing the folder by link (one call; everything in it inherits it); then it writes `table-online.xlsx` into the report folder (links to those screenshots), checks it, rebuilds the zip and **asks** again before uploading it to `BATCH_YYYY-MM-DD/`. It reads the sha256 back and opens 5 links with no Google session |
 
 A gate is recorded only after `y`. If what it confirmed changes later (a book edited, an offer redone), the
 gate shows `stale` and the next step refuses until you confirm again. Nothing is deleted.
 
-Existing photo folders: `uv run wtb batch adopt NAME --from DIR` copies them into `inbox/NAME/`. The M3
+Existing photo folders: `uv run wtb batch adopt NAME --from DIR` copies them into `batches/NAME/photos/`. The M3
 photos are batch `m3-75`: `uv run wtb batch adopt m3-75 --from .local/assets/books_photos`. Everything is
 reused from the cache (Lens, lookups, decisions, prices, verdicts), so steps 1–4 take seconds.
 
@@ -64,7 +82,9 @@ each screenshot instead: one slow Drive call per file, about 25 s each with rclo
 over the old one. Answering `n` uploads nothing and records nothing; the local file stays. Batch
 `test-11-27-75` is in `test-11-27-75_2026-11-27/` (re-published 2026-11-27; its first M9 copy stays in the M5 folder).
 
-The steps below are the single stages the batch flow is built on. They still work on their own.
+The steps below are the single stages the batch flow is built on. They still work on their own, writing into
+`output/` for books that belong to no batch; `wtb offers --book ID` on a book of a batch captures into that
+batch's `2-capture/`, and `offers-report`, `index` and `qa sample` take `--batch BATCH`.
 
 ## 3. The run, stage by stage
 
@@ -142,7 +162,7 @@ is never overwritten.
 | Symptom | Cause / fix |
 |---|---|
 | `no resolved books cached` | run `wtb run PHOTOS` (or `wtb resolve PHOTOS`) first |
-| `N screenshots missing` in upload | a file in `output/offers/screens/` was moved or deleted; `wtb offers-report` then `wtb offers --book ID` recaptures it |
+| `N screenshots missing` in upload | a screenshot in `batches/<batch>/2-capture/screens/` (or `output/offers/screens/`) was moved or deleted; `wtb offers-report` then `wtb offers --book ID` recaptures it |
 | upload fails with an OAuth error | rclone's shared Google client ID is being retired during 2026; fallbacks in [stages/upload-export.md](stages/upload-export.md) |
 | `check: N problems` after export | the listed cells disagree with their screenshot or link; do not hand-edit, fix the cause (usually a missing upload) and export again |
 | Google Books `daily quota exhausted` | the client stops calling it for the rest of the run; rerun the next day, or add a free `GOOGLE_BOOKS_API_KEY` |

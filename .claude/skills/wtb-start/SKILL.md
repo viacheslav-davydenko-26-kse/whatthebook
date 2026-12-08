@@ -27,9 +27,10 @@ SeleniumBase Chromium, SQLite cache). The owner talks English; workbook headers 
 ```bash
 git log --oneline | head -15          # what changed last (often newer than docs/status.md)
 git status --short                     # uncommitted work from a previous session?
-uv run wtb batch list                  # every batch in inbox/
+uv run wtb batch list                  # every registered batch
 uv run wtb status <batch>              # per batch: gates done/stale/pending + the next command
-ls reports/ output/logs/               # built reports; logs of live runs (tail the newest)
+ls batches/ batches/*/3-report/        # batch folders and their reports; logs in batches/<batch>/logs/
+cat batches/<batch>/README.md          # the batch's folder map and where it stands
 ```
 
 `wtb status` is the source of truth for where a batch stands. If `docs/status.md` disagrees with it or
@@ -55,8 +56,8 @@ with `git log`, trust the code/cache and update `docs/status.md` at the end of t
   `Ваш висновок` yourself, and never answer `y` to `wtb confirm …` for them. Prepare, explain, and let
   them run `! uv run wtb confirm <gate> <batch>`.
 - Keep status messages short; don't repeat yourself while a background run goes.
-- **Never commit** `.local/`, `.env`, tokens, `.browser-profile*/`, `work/`, `output/`, `inbox/`,
-  `reports/`. Commits go through the `commit` skill (Conventional Commits).
+- **Never commit** `.local/`, `.env`, tokens, `.browser-profile*/`, `work/`, `output/`, `batches/`
+  (and the pre-2026-12-08 `inbox/`, `reports/`). Commits go through the `commit` skill (Conventional Commits).
 
 ## 4. Where things are
 
@@ -66,13 +67,13 @@ with `git log`, trust the code/cache and update `docs/status.md` at the end of t
 | `src/whatthebook/stages/` | one module per stage: ingest, lens, candidates, resolve, review, offers, capture, proof, upload, export, batch, report, publish, index |
 | `src/whatthebook/sites/` | one module per shop + `base.py` (price parsing, used/edition checks, page cleaning, screenshot checks) |
 | `src/whatthebook/biblio/` | Open Library / Google Books clients (cached HTTP) |
+| `src/whatthebook/layout.py` | `BatchPaths`: every path of a batch folder — use it, never build batch paths by hand |
 | `src/whatthebook/store.py` | SQLite cache `work/state.db`, table `results(item_id, stage, version, status, data, updated_at)` |
 | `config.toml` | sites, pacing, thresholds, Drive remote/folder names (committed) |
 | `.env` | secrets (never print or commit) |
-| `inbox/<batch>/` | photos of one batch |
-| `work/` | the cache: `state.db`, `norm/`, `raw/` (Lens, biblio, shop HTML), `batches/<batch>/review.xlsx` (gate 2.1 sheet) |
-| `output/` | rebuilt reports: `index.html` (book → photo → attempts → screenshots), `identify/`, `offers/` (incl. `proof-<batch>.xlsx`, gate 2.2), `logs/` |
-| `reports/<batch>_<date>/` + `.zip` | the deliverable (self-contained, relative links) |
+| `batches/<batch>/` | **everything of one batch**: `README.md` (map + status), `index.html`, `photos/`, `1-identify/review.xlsx` (gate 2.1), `2-capture/proof.xlsx` (gate 2.2) + `screens/` `rejected/` `unused/` + csv reports, `3-report/<batch>_<date>/` + `.zip` (the deliverable), `logs/` |
+| `work/` | the shared cache: `state.db`, `norm/`, `raw/` (Lens, biblio, shop HTML); never opened by hand |
+| `output/` | only the pre-batch single-stage commands (books in no batch) and spikes |
 | `.local/` | owner's source material (notes, sample photos, reference workbook); private |
 | `tests/` | offline suite + ground truth (`groundtruth*.yaml`) + fixtures |
 | `.claude/skills/` | `wtb-*` workflow skills, `verify` (milestone check) |

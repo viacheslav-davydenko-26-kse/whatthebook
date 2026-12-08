@@ -1,27 +1,27 @@
 # WhatTheBook
 
-WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db`. Outputs: `output/catalogue.xlsx` (the deliverable), `output/identify/`, `output/offers/`, `output/logs/`, and `output/index.html` + `README.md` (the map of what is where). Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
+WhatTheBook turns a folder of photos of physical books into an Excel catalogue: author, title, year, quantity and up to 3 used-copy prices from AbeBooks, Amazon, eBay, World of Books and ThriftBooks. Every price links to a screenshot on Google Drive that shows that price. Identification uses Google Lens in a visible Chromium (SeleniumBase), then free Open Library and Google Books lookups, then deterministic scoring, with a human review queue for uncertain matches. The pipeline is a local, resumable batch job; each stage caches to `work/state.db` (shared, never opened by hand). Every file of a batch lives in `batches/<batch>/` (`photos/`, `1-identify/`, `2-capture/`, `3-report/`, `logs/`, `index.html`, `README.md`; see `src/whatthebook/layout.py`); `output/` only holds the pre-batch single-stage commands and spikes. Source material (Ukrainian notes, sample photos, the reference workbook) lives in `.local/`. It is never committed. Talk, code and docs are in English; the workbook headers are Ukrainian.
 
 ## Commands
 ```bash
 uv sync                          # install
 uv run pytest                    # offline tests (default)
 uv run pytest -m live            # live tests: hit real sites, opt-in only
-uv run wtb identify|capture <batch>          # batch flow on inbox/<batch>/ (M7); gates: wtb confirm identify|capture <batch>
-uv run wtb status <batch>        # gates done/stale/pending + next command; wtb batch adopt NAME --from DIR
-uv run wtb report <batch>        # M8: reports/<batch>_<date>/ + .zip (relative links); wtb confirm report; wtb report-check DIR
+uv run wtb identify|capture <batch>          # batch flow on batches/<batch>/photos/; gates: wtb confirm identify|capture <batch>
+uv run wtb status <batch>        # gates + next command, rewrites batches/<batch>/README.md; wtb batch adopt NAME --from DIR; wtb batch migrate
+uv run wtb report <batch>        # batches/<batch>/3-report/<batch>_<date>/ + .zip (relative links); wtb confirm report; wtb report-check DIR
 uv run wtb publish <batch>       # Drive folder <batch>_<date>/: screenshots/ + table-online.xlsx, folder shared by link; asks first
 uv run wtb run <photos_dir>      # stages 0-4 (ingest, Lens, resolve, review queue); resumable
 uv run wtb ingest|lens|resolve <photos_dir>  # one identification stage (lens --redo; resolve --offline)
 uv run wtb review export|import  # human review queue (work/review.xlsx)
-uv run wtb offers [--book ID]    # stages 5-6: prices + screenshots, one browser per site in parallel (live, resumable)
-uv run wtb offers-report         # rebuild output/offers reports + output/index.html offline
+uv run wtb offers [--book ID]    # stages 5-6 (live, resumable); a batch's book is captured into its batch folder
+uv run wtb offers-report [--batch B]  # rebuild the offers reports + index.html offline
 uv run wtb offers-exception ID SITE --reason ...  # reject an audited price
 uv run wtb upload [--limit N]    # stage 7: priced screenshots -> shared Drive folder via rclone, shared by link (asks once)
 uv run wtb export                # stage 8: output/catalogue.xlsx, then re-checks every price cell and link
-uv run wtb index                 # output/index.html: book -> photo -> attempts -> screenshots -> raw pages
+uv run wtb index [--batch B]     # index.html: book -> photo -> attempts -> screenshots -> raw pages
 uv run wtb proof build|import    # proof.xlsx: every price link -> its screenshot, OCR-checked; owner verdicts
-uv run wtb qa sample             # contact sheets of random screenshots (output/offers/qa/)
+uv run wtb qa sample [--batch B]  # contact sheets of random screenshots
 uv run wtb eval-identify <photos_dir> --offline  # accuracy against tests/groundtruth.yaml
 WTB_WORK_DIR=<dir> uv run wtb ...  # scratch work/ cache (tests, resume checks)
 ```

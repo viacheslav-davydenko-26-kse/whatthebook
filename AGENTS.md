@@ -3,7 +3,7 @@
 Instructions for any AI agent working in this repo (Claude Code, Codex, Cursor, others).
 
 1. Read `CLAUDE.md`: commands and **hard rules** (ask before paid APIs, accounts, Drive uploads or sharing;
-   never fabricate a price; never commit `.local/`, `.env`, `work/`, `output/`, `inbox/`, `reports/`).
+   never fabricate a price; never commit `.local/`, `.env`, `work/`, `output/`, `batches/`).
 2. Follow the workflow skills in `.claude/skills/`. Each is a plain Markdown file (`SKILL.md`); if your
    tool doesn't load skills, open and follow the file by hand:
 

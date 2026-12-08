@@ -37,7 +37,7 @@ Plus the counts of anything you ran (from `output/*/summary.json`, the command's
 
 ## 4. Check and commit
 - `uv run pytest` green; `git status` shows nothing from `.local/`, `.env`, `work/`, `output/`,
-  `inbox/`, `reports/`, browser profiles, tokens.
+  `batches/`, browser profiles, tokens.
 - Commit via the `commit` skill (`docs(status): …` for doc-only updates). Don't push unless asked.
 
 ## 5. Tell the owner

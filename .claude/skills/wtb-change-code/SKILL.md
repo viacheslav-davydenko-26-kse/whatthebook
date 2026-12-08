@@ -22,6 +22,9 @@ description: The working loop for any WhatTheBook code change — a feature, a f
 - **Gates:** anything that changes a confirmed book or price must make the gate `stale` via its
   fingerprint (`stages/batch.py`), never silently pass.
 - **IDs:** `P###`/`B###` are assigned at gate 2.1 and never renumbered.
+- **Batch files go through `layout.BatchPaths`** (`batches/<batch>/…`). Never write a batch's file into
+  `output/`, `work/` (cache only) or a hand-built path; a new kind of batch file gets a property there and a
+  line in the batch README (`layout.readme`).
 - **No network in default tests.** Live tests carry `@pytest.mark.live` and run only with `-m live`.
 - **No paid API calls**, no new accounts, no Drive writes without asking.
 
@@ -33,11 +36,12 @@ description: The working loop for any WhatTheBook code change — a feature, a f
 3. `uv run pytest` — all green (offline, ~15 s+).
 4. If the change touches live behaviour, do the smallest live check on 1–2 items (tell the owner first)
    and look at the result yourself.
-5. Rebuild offline outputs that depend on it (`wtb offers-report`, `wtb index`, `wtb report <batch>`)
+5. Rebuild offline outputs that depend on it (`wtb offers-report --batch B`, `wtb index --batch B`,
+   `wtb report <batch>`)
    and check they still say 0 problems.
 6. Update docs in the same change: the matching `docs/stages/*.md` / `docs/sites.md` /
    `docs/run-guide.md` (if a command or option changed) / `CLAUDE.md` commands block (keep it short) /
    `docs/decisions.md` for owner decisions.
 7. Commit with the `commit` skill (Conventional Commits, scope = stage or area, e.g.
-   `fix(resolve): …`, `feat(report): …`). Never stage `.local/`, `.env`, `work/`, `output/`, `inbox/`,
-   `reports/`, browser profiles. A milestone is only done after `/verify M<n>`.
+   `fix(resolve): …`, `feat(report): …`). Never stage `.local/`, `.env`, `work/`, `output/`, `batches/`,
+   browser profiles. A milestone is only done after `/verify M<n>`.

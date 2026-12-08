@@ -25,10 +25,13 @@ Data models are in [data-model.md](data-model.md).
 ## Batches and gates (M7)
 
 The stages above are wrapped by a batch flow (`cli_batch.py`, `stages/batch.py`). A batch is one folder,
-`inbox/<batch>/`. Its record in `work/state.db` (stage `batch`) holds the folder, the photo IDs `P###` (by
+`batches/<batch>/`, with its photos in `photos/`; every path of a batch comes from `layout.BatchPaths`, so a
+batch command writes nothing outside that folder except the shared cache `work/` (see
+[Files on disk](#files-on-disk)). Its record in `work/state.db` (stage `batch`) holds the folder, the photo IDs `P###` (by
 time taken, then name) and the book IDs `B###` (catalogue order). They are assigned at gate 2.1 and never
 renumbered. Its book list is cached under `books`/`batch:<name>`. `wtb capture` also makes it the current
-`_all` list, which `offers-report`, `index`, `proof` and `export` read.
+`_all` list, which `offers-report`, `index`, `proof` and `export` read. A book belongs to exactly one batch (its id comes from its
+photos' bytes), so `wtb offers --book ID` captures into the book's own batch folder.
 
 | Gate | Recorded by | Fingerprint (stale when it changes) | Needed by |
 |---|---|---|---|
@@ -74,7 +77,9 @@ src/whatthebook/
   browser.py       SeleniumBase session, per-domain pacing, captcha pause
   cli.py           typer app: `wtb <stage>`, `wtb run`, `wtb eval-identify`, `wtb review import`, `wtb index`
   cli_batch.py     the batch flow: `wtb batch`, `identify`, `confirm`, `capture`, `report`, `status`
-  stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export, batch, report
+  layout.py        where every file of a batch lives (`BatchPaths`)
+  stages/          ingest, lens, candidates, resolve, review, offers, capture, upload, export, batch, report,
+                   proof, publish, index, migrate
   sites/           abebooks, amazon, ebay, worldofbooks, thriftbooks
                    (search URL, result parser, cleaner, element locators, block signatures)
   biblio/          openlibrary, googlebooks clients (httpx, cached)
@@ -86,29 +91,34 @@ Stages are plain functions over models plus the store, which is what keeps them 
 ## Files on disk
 
 ```
-work/                         cache (git-ignored); the source of truth for every run
+batches/<batch>/              everything of one batch (git-ignored), in the order of the flow (layout.py)
+  README.md                     the map + gates + next command (rewritten by every batch command and `wtb status`)
+  index.html                    one card per book: photo -> identification -> attempts -> screenshots -> raw pages
+  photos/                       the input photos
+  1-identify/                   review.xlsx (gate 2.1) + review_thumbs/, books.csv/json, exceptions.csv, summary.json
+  2-capture/                    proof.xlsx (gate 2.2) + proof/ (its images), screens/ (priced only), rejected/,
+                                unused/, qa/, attempts.csv, books.csv, exceptions.csv, summary.json
+  3-report/                     <batch>_<YYYY-MM-DD>/ (self-contained, relative links only: index.html, table.xlsx,
+                                README.txt, manifest.json, photos/P###.jpg (+ small/), screenshots/B###_<Title>-<Site>-<n>.jpg)
+                                and <batch>_<YYYY-MM-DD>.zip, the deliverable
+  logs/                         lens.log, offers.log: every live run of this batch, appended with a header line
+work/                         the shared cache (git-ignored), never opened by hand; the source of truth for every run
   state.db                      every stage result, keyed by (item_id, stage)
   norm/<photo_id>.jpg           normalised photos (photo_id = sha256 of the file, 12 hex)
   raw/lens/<photo_id>_en_all.*  Google Lens page per photo (html, png, txt)
   raw/biblio/                   Open Library / Google Books responses
   raw/offers/<book_id>/         <site>_search.html, <site>_item.html (<site>_error.html on failure)
   review.xlsx                   human review queue (legacy `wtb run`)
-  batches/<batch>/review.xlsx   gate sheet 2.1: every book of the batch (`wtb identify`)
-inbox/<batch>/                one folder of photos per batch (git-ignored)
-reports/                      the deliverable (git-ignored), `wtb report` (M8)
-  <batch>_<YYYY-MM-DD>/         self-contained, relative links only: index.html, table.xlsx, README.txt,
-                                manifest.json, photos/P###.jpg (+ small/), screenshots/B###_<Title>-<Site>-<n>.jpg
-  <batch>_<YYYY-MM-DD>.zip      the same folder zipped
-output/                       generated reports (git-ignored), rebuilt from work/state.db
-  index.html, README.md         the map: book -> photo -> identification -> attempts -> screenshots
-  catalogue.xlsx                the deliverable (`wtb export`); price links open the Drive copies (`wtb upload`)
-  identify/                     books.csv/json, exceptions.csv, summary.json, eval/, qa/
-  offers/                       attempts.csv, books.csv, exceptions.csv, summary.json, proof-<batch>.xlsx (gate 2.2),
-                                screens/ (priced only), rejected/, unused/, qa/
-  logs/                         <command>.log, appended per live run with a header line
+output/                       the pre-batch single-stage commands for books in no batch (git-ignored)
+  index.html, README.md         `wtb index` without --batch
+  catalogue.xlsx                `wtb export` (M5); price links open the Drive copies (`wtb upload`)
+  identify/, offers/, logs/     `wtb run` / `wtb offers` / `wtb proof build` on the current book list
   spikes/                       M1-M2 spike outputs
 ```
-`wtb index` (also run by `wtb offers` and `wtb offers-report`) writes `output/index.html` and `output/README.md`.
+Before 2026-12-08 a batch was spread over `inbox/<batch>/`, `work/batches/<batch>/`, `output/offers/`
+(`proof-<batch>.xlsx` and the shared `screens/`) and `reports/`; `wtb batch migrate` moves it into
+`batches/<batch>/` and rewrites the cached paths (`stages/migrate.py`).
+`wtb index --batch B` (also run by `wtb capture` and `wtb offers-report --batch B`) writes `batches/B/index.html`; without `--batch`, `output/index.html` and `output/README.md`.
 
 ## Configuration and secrets
 

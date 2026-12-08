@@ -20,7 +20,7 @@ screenshots) and, optionally, an online copy on Google Drive whose price links o
    popups).
 4. **Gate 2.2.** A person gives a verdict on every price in a proof sheet (the photo next to the shop
    page).
-5. **Report.** `reports/<batch>_<date>/` plus a `.zip`: `index.html`, `table.xlsx`, `photos/`,
+5. **Report.** `batches/<batch>/3-report/<batch>_<date>/` plus a `.zip`: `index.html`, `table.xlsx`, `photos/`,
    `screenshots/`. All links are relative, so the folder works anywhere, offline.
 6. **Publish (optional).** One Drive folder per report, `<batch>_<date>/`, holding `screenshots/` and
    `table-online.xlsx` (the same workbook with Drive links). The folder is shared by link.
@@ -47,15 +47,27 @@ the shared folder's ID. Details are in [docs/run-guide.md](docs/run-guide.md#1-o
 
 ## Usage
 
-Put the photos of one batch in `inbox/<batch>/`, then run these commands in order. Each one prints the
-next step, and `uv run wtb status <batch>` shows where you are.
+Put the photos of one batch in `batches/<batch>/photos/`, then run these commands in order. Each one prints
+the next step, and `uv run wtb status <batch>` shows where you are. Everything of the batch stays in
+`batches/<batch>/` (its `README.md` is the map):
+
+```
+batches/<batch>/
+  README.md      what is where + the batch's gates and next command
+  index.html     one card per book: photo → identification → each site → price, screenshot
+  photos/        the input
+  1-identify/    review.xlsx (gate 2.1), books.csv, exceptions.csv, summary.json
+  2-capture/     proof.xlsx (gate 2.2), screens/ (priced screenshots), rejected/, unused/, attempts.csv, books.csv
+  3-report/      <batch>_<date>/ + .zip (the deliverable)
+  logs/          lens.log, offers.log, …
+```
 
 ```bash
-uv run wtb identify <batch>           # Lens + catalogue lookups → gate sheet work/batches/<batch>/review.xlsx
+uv run wtb identify <batch>           # Lens + catalogue lookups → gate sheet 1-identify/review.xlsx
 uv run wtb confirm identify <batch>   # gate 2.1: every book needs an action
-uv run wtb capture <batch>            # prices + screenshots (one browser per site) → proof sheet output/offers/proof-<batch>.xlsx
+uv run wtb capture <batch>            # prices + screenshots (one browser per site) → proof sheet 2-capture/proof.xlsx
 uv run wtb confirm capture <batch>    # gate 2.2: every price needs a verdict
-uv run wtb report <batch>             # reports/<batch>_<date>/ + .zip, link-checked
+uv run wtb report <batch>             # 3-report/<batch>_<date>/ + .zip, link-checked
 uv run wtb confirm report <batch>
 uv run wtb publish <batch>            # optional: Drive folder <batch>_<date>/ (asks before uploading or sharing)
 ```
@@ -64,9 +76,9 @@ What to check between the commands:
 
 | After | Open | Fill in | Then |
 |---|---|---|---|
-| `wtb identify <batch>` | `work/batches/<batch>/review.xlsx` | `action` on every row (the top rows have none yet) | `wtb confirm identify <batch>` |
-| `wtb capture <batch>` | `output/offers/proof-<batch>.xlsx`, sheet `Перевірка цін` | `Ваш висновок` on every row from the dropdown: `✓ так`, or `✗ …` and a reason (other text is refused) | `wtb confirm capture <batch>` |
-| `wtb report <batch>` | `reports/<batch>_<date>/index.html` | nothing: look through it | `wtb confirm report <batch>` |
+| `wtb identify <batch>` | `batches/<batch>/1-identify/review.xlsx` | `action` on every row (the top rows have none yet) | `wtb confirm identify <batch>` |
+| `wtb capture <batch>` | `batches/<batch>/2-capture/proof.xlsx`, sheet `Перевірка цін` | `Ваш висновок` on every row from the dropdown: `✓ так`, or `✗ …` and a reason (other text is refused) | `wtb confirm capture <batch>` |
+| `wtb report <batch>` | `batches/<batch>/3-report/<batch>_<date>/index.html` | nothing: look through it | `wtb confirm report <batch>` |
 
 The proof sheet is written at the very end of `capture`, after the screenshot check (`[i/N] …: ok` lines),
 and the last line prints its path. If the run is stopped before that line, there is no sheet yet: run
@@ -79,9 +91,9 @@ Other commands: `uv run wtb --help`. The full guide, with stop/resume rules and 
 
 | Where | What |
 |---|---|
-| `reports/<batch>_<date>/index.html` | start here: one card per book with its photos, identification, and each price next to its screenshot |
-| `reports/<batch>_<date>/table.xlsx` | the catalogue: Ukrainian headers; each price cell opens its screenshot |
-| `reports/<batch>_<date>.zip` | the same folder, for sending |
+| `batches/<batch>/3-report/<batch>_<date>/index.html` | start here: one card per book with its photos, identification, and each price next to its screenshot |
+| `…/3-report/<batch>_<date>/table.xlsx` | the catalogue: Ukrainian headers; each price cell opens its screenshot |
+| `…/3-report/<batch>_<date>.zip` | the same folder, for sending |
 | Drive `<batch>_<date>/table-online.xlsx` | the online copy: price links open the screenshots on Drive |
 
 Workbook sheets: `Каталог` (priced books), `нема пропозицій` (no used offers found), `перевірка` (waiting
@@ -97,7 +109,7 @@ the currencies.
 - Per-domain pacing from `config.toml`; no automated captcha solving and no proxy rotation.
 - Nothing is uploaded or shared on Drive without the owner's answer to a y/N question.
 - Tests are offline (recorded fixtures); live tests run only with `-m live`.
-- `work/`, `output/`, `inbox/`, `reports/`, `.local/`, `.env` and browser profiles are never committed.
+- `work/`, `output/`, `batches/`, `.local/`, `.env` and browser profiles are never committed.
 
 ## Documentation
 

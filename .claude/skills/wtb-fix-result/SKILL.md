@@ -15,7 +15,7 @@ description: Investigate and fix a wrong or missing WhatTheBook result — a wro
 
 ## 1. Locate the item
 
-- `output/index.html`: one card per book → photo → identification → each site's attempt (status,
+- `batches/<batch>/index.html`: one card per book → photo → identification → each site's attempt (status,
   price, screenshot, raw pages). The quickest overview.
 - Book IDs: batch IDs are `B###`/`P###` (in the gate and proof sheets and the report); cache keys are
   12-hex hashes (photo sha256 prefix / book id). Map them via the gate sheet or the `batch` row.
@@ -31,14 +31,15 @@ sqlite3 work/state.db "select item_id,status from results where stage like 'offe
   per book × site: `ok`/`none`/`exception`/`blocked`/`error`), `verdict:<site>`, `proof`, `drive`,
   `publish`, `publish-drive`. Models: `src/whatthebook/models.py`, `docs/data-model.md`.
 - Raw evidence: `work/raw/lens/<photo_id>_en_all.*`, `work/raw/biblio/`,
-  `work/raw/offers/<book_id>/<site>_{search,item,error}.html`; screenshots under `output/offers/screens/`
-  (`rejected/`, `unused/`). Logs: `output/logs/`.
+  `work/raw/offers/<book_id>/<site>_{search,item,error}.html`; screenshots under
+  `batches/<batch>/2-capture/screens/` (`rejected/`, `unused/`). Logs: `batches/<batch>/logs/`. Books in no
+  batch use the old places under `output/`.
 
 ## 2. Decide what kind of fix
 
 | Symptom | Fix |
 |---|---|
-| Identification wrong for one book (author/title/edition/language) | Owner's decision: `override` in the gate sheet (`work/batches/<batch>/review.xlsx`), then `! uv run wtb confirm identify <batch>`. Offers for a changed book are redone; the capture gate goes `stale`. |
+| Identification wrong for one book (author/title/edition/language) | Owner's decision: `override` in the gate sheet (`batches/<batch>/1-identify/review.xlsx`), then `! uv run wtb confirm identify <batch>`. Offers for a changed book are redone; the capture gate goes `stale`. |
 | Two different books merged, or one book split | Usually code (`stages/resolve.py` grouping). Add an offline test with the case, fix, `uv run wtb identify <batch> --offline` to rebuild without Lens. Owner re-confirms gate 2.1. |
 | One price is wrong (wrong edition, new not used, not the offered price) | `uv run wtb offers-exception <book_id> <site> --reason "..."` — or the owner marks `✗ reason` in the proof sheet. Then rerun capture: the next site is tried. |
 | Same defect on many attempts (selector, cleaner, filter) | Code fix in `sites/<site>.py` or `sites/base.py` (`/wtb-site-change`), then re-run just those: `uv run wtb offers --book <id> --sites <site> --redo` per affected book (with the owner's OK, stating the count). |
@@ -50,7 +51,7 @@ sqlite3 work/state.db "select item_id,status from results where stage like 'offe
 ## 3. Verify the fix
 - `uv run pytest` (offline) green, with a new test for any code fix (record the raw page as a fixture).
 - Look at the recaptured screenshots yourself (same checks as the visual audit in `.claude/skills/verify/SKILL.md` Step 3).
-- Rebuild offline outputs: `uv run wtb offers-report`, and `wtb report <batch>` if the batch had one.
+- Rebuild offline outputs: `uv run wtb offers-report --batch <batch>`, and `wtb report <batch>` if the batch had one.
 
 ## 4. Report
 What was wrong, the cause, what changed (code / cache command), how many attempts were re-run, the

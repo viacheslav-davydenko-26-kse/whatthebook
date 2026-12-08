@@ -72,7 +72,7 @@ DriveFile                          (one per uploaded screenshot; cached per (sha
 ```
 
 Batch                              (stage "batch", item = batch name; M7)
-  name, folder (inbox/<name>), created_at
+  name, folder (batches/<name>/photos; inbox/<name> before 2026-12-08), created_at
   photos{photo_id: {id: "P001", name}}   assigned at gate 2.1, by time taken then file name; never renumbered
   books{book_id: "B001"}                 catalogue order; new books appended
 
