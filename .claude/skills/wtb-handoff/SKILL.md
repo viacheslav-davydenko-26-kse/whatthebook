@@ -17,7 +17,8 @@ uv run wtb status <each batch you touched>
 uv run pytest -q 2>&1 | tail -3
 ```
 
-Plus the counts of anything you ran (from `output/*/summary.json`, the command's last lines, logs).
+Plus the counts of anything you ran (from `batches/<batch>/1-identify/summary.json` and `2-capture/summary.json`, the command's last lines,
+`batches/<batch>/logs/`).
 
 ## 2. Update `docs/status.md`
 - `**Last updated:**` = today's date (absolute, YYYY-MM-DD).

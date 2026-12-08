@@ -27,27 +27,31 @@ FORBIDDEN = [
     (r"^output/", "output/ (generated)"),
     (r"^inbox/", "inbox/ (photos)"),
     (r"^reports/", "reports/ (generated)"),
+    (r"^batches/", "batches/ (a batch's photos, sheets, screenshots, report)"),
     (r"(?i)\.(jpe?g|png|heic)$", "image file (photos/screenshots stay out of git)"),
 ]
 ALLOWED_IMAGES: set[str] = set()  # add repo-relative paths here if an image must ever be committed
 
-# Artifacts that must exist once a milestone is done (globs, relative to the repo root)
+# Artifacts that must exist once a milestone is done (globs, relative to the repo root; "a | b" = either).
+# Since 2026-12-08 every file of a batch is in batches/<batch>/ (src/whatthebook/layout.py).
 ARTIFACTS = {
     "M0": ["docs/overview.md", "docs/status.md", "CLAUDE.md", ".gitignore"],
     "M1": ["docs/spikes/m1-identification.md", "tests/groundtruth.yaml", "tests/groundtruth_holdout.yaml"],
     "M2": ["docs/spikes/m2-screenshots.md", "tests/m2_books.yaml"],
     "M3": ["docs/milestones/m3-identify-all.md", "src/whatthebook/stages/review.py", "output/identify/books.csv", "work/review.xlsx"],
     "M4": ["docs/milestones/m4-offers-capture.md", "src/whatthebook/stages/offers.py", "output/offers/attempts.csv",
-           "output/offers/books.csv", "output/offers/summary.json", "output/offers/screens/*.jpg", "output/index.html"],
+           "output/offers/books.csv", "output/offers/summary.json",
+           "output/offers/screens/*.jpg | batches/*/2-capture/screens/*.jpg", "output/index.html | batches/*/index.html"],
     "M5": ["docs/milestones/m5-drive-export.md", "src/whatthebook/stages/upload.py", "src/whatthebook/stages/export.py",
            "tests/fixtures/export_golden.json", "output/catalogue.xlsx"],
     "M6": ["docs/milestones/m6-hardening.md", "docs/run-guide.md", "tests/test_resume_offline.py",
            "src/whatthebook/fsutil.py"],
     "M7": ["docs/milestones/m7-batches-gates.md", "src/whatthebook/stages/batch.py", "src/whatthebook/cli_batch.py",
-           "tests/test_batch_offline.py", "inbox/*/*.jpg", "work/batches/*/review.xlsx", "output/offers/proof-*.xlsx"],
+           "tests/test_batch_offline.py", "batches/*/photos/*.jpg", "batches/*/1-identify/review.xlsx",
+           "batches/*/2-capture/proof.xlsx", "batches/*/README.md"],
     "M8": ["docs/milestones/m8-report.md", "src/whatthebook/stages/report.py", "tests/test_report_offline.py",
-           "reports/*/index.html", "reports/*/table.xlsx", "reports/*.zip"],
-    "M9": ["docs/milestones/m9-publish.md", "tests/test_publish_offline.py", "reports/*/table-online.xlsx"],
+           "batches/*/3-report/*/index.html", "batches/*/3-report/*/table.xlsx", "batches/*/3-report/*.zip"],
+    "M9": ["docs/milestones/m9-publish.md", "tests/test_publish_offline.py", "batches/*/3-report/*/table-online.xlsx"],
 }
 
 ok_all = True
@@ -83,7 +87,7 @@ def check_repo() -> None:
                 break
     mark(not bad, "nothing private or generated is tracked/staged" + ("" if not bad else ": " + "; ".join(bad[:8])))
     ignored = (ROOT / ".gitignore").read_text() if (ROOT / ".gitignore").exists() else ""
-    for needle in (".local/", ".env", ".browser-profile/", "work/", "output/", "inbox/", "reports/"):
+    for needle in (".local/", ".env", ".browser-profile/", "work/", "output/", "batches/", "inbox/", "reports/"):
         mark(needle in ignored, f".gitignore covers {needle}")
     dirty = git("status", "--porcelain")
     print(f"  · working tree: {len(dirty)} changed/untracked path(s)" + (f" — e.g. {dirty[0]}" if dirty else ""))
@@ -119,7 +123,7 @@ def check_docs(m: str) -> None:
 def check_artifacts(m: str) -> None:
     print("Artifacts")
     for pattern in ARTIFACTS.get(m, []):
-        hits = list(ROOT.glob(pattern))
+        hits = [h for alt in pattern.split(" | ") for h in ROOT.glob(alt.strip())]
         mark(bool(hits), f"{pattern} exists")
     if not ARTIFACTS.get(m):
         print("  · no fixed artifacts registered for this milestone yet (add them to ARTIFACTS when it is built)")

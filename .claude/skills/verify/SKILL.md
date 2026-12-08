@@ -21,13 +21,17 @@ Argument: the milestone id, e.g. `/verify M3`. Without one, use the milestone ma
 uv run python .claude/skills/verify/check.py M<n>
 ```
 
-It runs the offline test suite, checks that nothing private or generated is tracked or staged (`.local/`, `.env`, tokens, credentials, `.browser-profile/`, `work/`, `output/`, photos), that `docs/status.md` and `docs/roadmap.md` mention the milestone, that required artifacts exist, and prints the milestone's acceptance criteria from the roadmap. Exit code 0 = mechanical checks pass. Any ✗ line is a failure to resolve before continuing.
+It runs the offline test suite, checks that nothing private or generated is tracked or staged (`.local/`, `.env`, tokens, credentials, `.browser-profile/`, `work/`, `output/`, `batches/`, photos), that `docs/status.md` and `docs/roadmap.md` mention the milestone, that required artifacts exist, and prints the milestone's acceptance criteria from the roadmap. Exit code 0 = mechanical checks pass. Any ✗ line is a failure to resolve before continuing.
 
 For screenshot milestones it can build contact sheets for the visual audit:
 
 ```bash
-uv run python .claude/skills/verify/check.py M<n> --contact-sheets output/<dir-with-jpgs>
+uv run python .claude/skills/verify/check.py M<n> --contact-sheets batches/<batch>/2-capture/screens
 ```
+
+Where things are: every file of a batch is in `batches/<batch>/` (since 2026-12-08; its `README.md` maps it):
+`photos/`, `1-identify/review.xlsx` (gate 2.1), `2-capture/proof.xlsx` (gate 2.2) + `screens/`, `3-report/<batch>_<date>/` + `.zip`,
+`logs/`. Logs and outputs of runs before that date stay in `output/logs/` and `output/`.
 
 ## Step 2 — acceptance criteria (milestone-specific)
 
@@ -61,7 +65,7 @@ List every failing image with the reason. The audited pass count is the one repo
 
 - `docs/status.md`: the milestone row updated with the verified numbers and date; "Next step" points to the next milestone; open items current.
 - `docs/roadmap.md`: milestone marked ✅ only on PASS.
-- Spike/milestone report saved under `docs/spikes/` (or `docs/milestones/`) — numbers, files, open issues. Raw outputs stay in git-ignored `output/`.
+- Spike/milestone report saved under `docs/spikes/` (or `docs/milestones/`) — numbers, files, open issues. Raw outputs stay in git-ignored `batches/<batch>/` (or `output/` for the pre-batch commands).
 - New owner decisions recorded in `docs/decisions.md`; behaviour changes reflected in the matching `docs/stages/*.md` / `docs/sites.md`.
 - `CLAUDE.md` still ≤ ~60 lines and its docs index lists any new doc.
 - `uv run pytest` green; `git status` shows nothing private or generated (rerun `check.py`).
