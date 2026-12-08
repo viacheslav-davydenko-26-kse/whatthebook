@@ -2,7 +2,7 @@
 
 Update this file at the end of every work session and milestone. A new session starts here.
 
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-08
 
 | Milestone | State | Notes |
 |---|---|---|
@@ -21,6 +21,21 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 
 **Where results are:** the deliverable is the report folder `reports/test-11-27-75_2026-11-27/` (open `index.html`; `table.xlsx` links each price to its screenshot in the folder) and its `.zip`. The Drive-mode catalogue `output/catalogue.xlsx` (price links open the Drive screenshots) stays as the M5 record. Online: `table-online.xlsx` (the report's workbook with Drive links) is in the report folder and on Drive as `WhatTheBook screenshots 2026-11-27/test-11-27-75_2026-11-27_table-online.xlsx` (M9, sharing unchanged). An earlier hand copy of the M5 catalogue is in the shared folder as `wtb_report-2026-11-27.xlsx`. Open `output/index.html` (one card per book: photo → identification → each site's attempt → price, screenshot, raw pages); `output/README.md` maps the folders. Live-run logs: `output/logs/`. Before M5, `output/offers/proof.xlsx` (`wtb proof build`) proves every price link: 161/161 confirmed by OCR. Owner verdicts imported 2026-11-27: all 161 accepted, 0 rejected, so all 62 priced books are edition-confirmed (no "видання не підтверджено"). *A Coffin for Dimitrios* (Carroll & Graf ISBN, Vintage-style cover in the photo) is accepted by the owner as long as the price is outlined; its AbeBooks screenshot had no outline (the marker landed on a 1-px screen-reader copy of the price), so the capture now skips such copies and that one attempt was recaptured: same offer, US$ 3.38, outlined. Layout: [architecture.md](architecture.md#files-on-disk).
 
+## Batches (from `uv run wtb status <batch>`, 2026-12-08)
+
+| Batch | Photos / books | Gates | Report | Next |
+|---|---|---|---|---|
+| `test-11-27-75` | 75 / 73 | identify, capture, report done; published 2026-11-27 | `reports/test-11-27-75_2026-11-27/` (per-book `screenshots/B###/` layout) | — |
+| `test-100a` | 48 / 48 | all done; published 2026-11-30 | `reports/test-100a_2026-11-30/`: Каталог 41, нема пропозицій 7, винятки 0; 109 screenshots | — |
+| `test-100b` | 52 / 52 | all done; published 2026-11-30 | `reports/test-100b_2026-11-30/`: Каталог 47, нема пропозицій 5, винятки 0; 126 screenshots | — |
+| `photos-244` | 243 / 241 | identify done 2026-12-05 (240 to price, 1 exception; 208 auto_flagged, 28 accepted, 4 auto); capture pending | — | agent: `uv run wtb capture photos-244` (live, 5 shops, several hours); then owner fills `output/offers/proof-photos-244.xlsx` and runs `wtb confirm capture photos-244` |
+
+`wtb batch list` also shows `test-100`: a batch record with 0 photos and no `inbox/test-100/` folder (likely superseded by `test-100a`/`test-100b`); harmless, ignore it unless the owner says otherwise.
+
+Since 2026-11-28 (in git, not milestones): captcha notifications and stop after 2 missed, flat report screenshots `B###_*`, run stops when the browser window is closed, per-photo progress in identify, strict proof verdicts, hand-added books kept in their photo's batch, volumes of one set kept apart, gate-sheet photo cells link the original photo. Offline suite: 140 passed (2026-12-08).
+
+Agent workflow skills (2026-12-08): `.claude/skills/wtb-*` (start, run-batch, fix-result, site-change, change-code, handoff) and `AGENTS.md`. A new session starts with `/wtb-start` and ends with `/wtb-handoff`.
+
 ## Open items for the owner
 - Should `table-online.xlsx` on Drive be shared by link too? Now it opens for whoever can open the shared folder (a sharing change needs your approval).
 - Report zip size: 324 MB, 283 MB of it original photos. Keep, or downscale photos in the report?
@@ -34,6 +49,8 @@ Summary of M1–M2: [milestones-1-2-conclusion.md](milestones-1-2-conclusion.md)
 - Decide whether listings that state no edition (note "рік у пропозиції не вказано") stay accepted.
 
 ## Next step
-MVP milestones M0–M9 are done. `wtb publish` now writes one Drive folder per report (`<batch>_<date>/screenshots/B###/` + `table-online.xlsx`) and shares that folder by link in one call (owner 2026-11-27). `test-11-27-75` was re-published in this layout on 2026-11-27 (owner's test): Drive folder `test-11-27-75_2026-11-27`: 161 screenshots, 161 links checked against the Drive listing, workbook sha256 read back equal (`rclone cat` too), 5+5 links open with no session, report check 0 problems. Its screenshots were shared one by one (that run started before folder sharing; ~70 min); the M9 copy in the M5 folder stays. Next: a new batch through the full flow (`inbox/<batch>/` → `wtb identify` … `wtb publish`), or the owner's open items above. Risk: rclone's shared Google client ID is being retired during 2026; fallbacks in stages/upload-export.md.
+Run `uv run wtb capture photos-244` (240 books; estimate and tell the owner before starting, run in the background, owner solves any captcha), audit the screenshots once, then hand gate 2.2 to the owner (`/wtb-run-batch`).
+
+Earlier (2026-11-27): MVP milestones M0–M9 are done. `wtb publish` now writes one Drive folder per report (`<batch>_<date>/screenshots/B###/` + `table-online.xlsx`) and shares that folder by link in one call (owner 2026-11-27). `test-11-27-75` was re-published in this layout on 2026-11-27 (owner's test): Drive folder `test-11-27-75_2026-11-27`: 161 screenshots, 161 links checked against the Drive listing, workbook sha256 read back equal (`rclone cat` too), 5+5 links open with no session, report check 0 problems. Its screenshots were shared one by one (that run started before folder sharing; ~70 min); the M9 copy in the M5 folder stays. Next: a new batch through the full flow (`inbox/<batch>/` → `wtb identify` … `wtb publish`), or the owner's open items above. Risk: rclone's shared Google client ID is being retired during 2026; fallbacks in stages/upload-export.md.
 
 Since 2026-11-28 (owner): new reports and Drive folders hold the screenshots flat, `screenshots/B###_<Title>-<Site>-<n>.jpg`. The `test-11-27-75` report and Drive folder keep the per-book `screenshots/B###/` layout (not rebuilt).
