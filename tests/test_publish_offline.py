@@ -71,7 +71,7 @@ class TreeDrive(up.Rclone):
         old = self.files.get(path)
         self.files[path] = {"ID": old["ID"] if old else self._id(), "Hashes": {"sha256": up.sha256(src)}}
 
-    def copy_files(self, src_dir, names, *dst):
+    def copy_files(self, src_dir, names, *dst, log=None):
         for n in names:
             self._put(Path(src_dir) / n, "/".join(dst) + "/" + n)
 
@@ -185,6 +185,9 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     assert rec["layout"] == "batch-folder" and rec["drive_folder"] == F and rec["sharing"] == "folder"
     assert rec["drive_folder_id"] == drive.dirs[F] and rec["drive_id"] == drive.files[f"{F}/table-online.xlsx"]["ID"]
     assert "publish      done" in _status()
+    plog = (tmp_path / "batches" / "shelf" / "logs" / "publish.log").read_text()
+    assert plog.startswith("\n===== ") and "uploading 2 screenshots" in plog  # header: date + argv
+    assert "asked: Publish to Drive" in plog and plog.count("answer: yes") == 2 and "published: " in plog
 
 
 def test_rerun_uploads_nothing_and_asks_nothing(env):

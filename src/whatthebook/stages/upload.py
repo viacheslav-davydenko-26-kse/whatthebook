@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
@@ -68,13 +69,43 @@ class Rclone:
     def mkdir(self, *parts: str) -> None:
         self._run("mkdir", self.path(*parts))
 
-    def copy_files(self, src_dir: Path, names: list[str], *dst: str) -> None:
+    def copy_files(self, src_dir: Path, names: list[str], *dst: str, log=None) -> None:
+        """Copy `names` from `src_dir`. With `log`, the copy reports as it goes: one line per file copied
+        (`uploaded k/N name`), rclone's transfer stats every `STATS` and its errors and retries."""
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
             f.write("\n".join(names) + "\n")
+        args = ["copy", str(src_dir), self.path(*dst), "--files-from-raw", f.name, "--no-traverse"]
         try:
-            self._run("copy", str(src_dir), self.path(*dst), "--files-from-raw", f.name, "--no-traverse", timeout=None)
+            if log is None:
+                self._run(*args, timeout=None)
+            else:
+                self._stream(args + ["-v", "--stats", STATS, "--stats-one-line"], len(names), log)
         finally:
             Path(f.name).unlink(missing_ok=True)
+
+    def _stream(self, args: list[str], total: int, log) -> None:
+        """Run rclone, turning its -v log (stderr) into progress lines as they come."""
+        p = subprocess.Popen([self.binary, *args], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        tail, done = [], 0
+        try:
+            for line in p.stderr:
+                line = line.rstrip()
+                if not line or "shared Google Drive client_id" in line:
+                    continue
+                tail = (tail + [line])[-20:]
+                kind, msg = progress_line(line)
+                if kind == "copied":
+                    done += 1
+                    log(f"  uploaded {done}/{total}: {msg}")
+                elif kind in ("stats", "problem"):
+                    log(f"  rclone: {msg}")
+            p.wait()
+        finally:
+            if p.poll() is None:  # interrupted (Ctrl+C): stop rclone too; the next run adopts what is on Drive
+                p.kill()
+                p.wait()
+        if p.returncode != 0:
+            raise RcloneError(f"rclone {args[0]} failed ({p.returncode}): " + "\n".join(tail)[-800:])
 
     def copyto(self, src: Path, *dst: str) -> None:
         self._run("copyto", str(src), self.path(*dst), timeout=None)
@@ -106,6 +137,24 @@ class Rclone:
             return None
         perms = (rows[0].get("Metadata") or {}).get("permissions")
         return json.loads(perms) if isinstance(perms, str) else perms
+
+
+STATS = "30s"  # how often a logged copy prints rclone's transfer stats
+_LOG_LINE = re.compile(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (\w+)\s*: (.*)$")
+
+
+def progress_line(line: str) -> tuple[str, str]:
+    """Classify one line of `rclone -v` output: ("copied", file), ("stats", "x MiB / y MiB, 40%, ... ETA 1m"),
+    ("problem", text) for errors, retries and notices, or ("other", text)."""
+    m = _LOG_LINE.match(line)
+    level, msg = (m.group(1), m.group(2).strip()) if m else ("", line.strip())
+    if msg.endswith(": Copied (new)") or msg.endswith(": Copied (replaced existing)"):
+        return "copied", msg.rsplit(": Copied", 1)[0]
+    if level in ("ERROR", "NOTICE", "CRITICAL"):
+        return "problem", f"{level} {msg}".strip()
+    if "ETA" in msg and "/" in msg:
+        return "stats", msg
+    return "other", msg
 
 
 def _hash(entry: dict) -> str:

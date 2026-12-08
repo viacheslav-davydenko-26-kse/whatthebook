@@ -70,6 +70,9 @@ is one folder online, like the report folder locally.
   every run; stage `publish-drive`/`<batch>` caches the folder ID and each placed file (path, ID, sha256,
   shared), so a killed run resumes: files already there with the same sha256 are adopted, sharing continues
   where it stopped.
+- Progress: the screenshot copy runs `rclone copy -v --stats 30s --stats-one-line` and turns its output into
+  log lines (`uploaded k/N <file>`, stats with % and ETA, rclone ERROR/NOTICE lines such as Drive rate limits);
+  the whole run goes to `batches/<batch>/logs/publish.log` (`upload.progress_line`, `Rclone._stream`).
 - Screenshots: one `copy --files-from-raw` for the new ones. A path already holding other bytes is never
   overwritten; the new file goes to `<stem>-<sha8>.jpg`. After the copy, Drive's sha256 must equal the
   manifest's.

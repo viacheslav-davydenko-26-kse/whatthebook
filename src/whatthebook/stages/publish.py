@@ -147,7 +147,7 @@ def upload_screens(drive: up.Rclone, base: str, folder: Path, man: dict, todo: l
     """Copy the files, list again, keep only files whose Drive sha256 equals the manifest's."""
     if todo:
         log(f"uploading {len(todo)} screenshots -> {drive.path(base, SHOTS_DIR)}")
-        drive.copy_files(folder / SHOTS_DIR, [r.split("/", 1)[1] for r in todo], base, SHOTS_DIR)
+        drive.copy_files(folder / SHOTS_DIR, [r.split("/", 1)[1] for r in todo], base, SHOTS_DIR, log=log)
     for rel, target in renamed:
         log(f"uploading {rel} as {target} (a different file holds that path on Drive)")
         drive.copyto(folder / rel, base, target)

@@ -26,7 +26,7 @@ from pathlib import Path
 import typer
 
 from .cli import (BOOKS_STAGE, BOOKS_VERSION, _ctx, _import_verdicts, _lens_photos, _offers_report, _photo_paths,
-                  _proof_build, _resolve_all_photos, _run_offers, _sites, _write_books_report, app)
+                  _proof_build, _resolve_all_photos, _run_logger, _run_offers, _sites, _write_books_report, app)
 from .fsutil import write_text
 from .layout import batch_paths
 from .layout import readme as batch_readme
@@ -521,23 +521,37 @@ def publish(batch: str,
     from .stages import report as rp
     from .stages import upload as up
     cfg, store = _ctx()
+    # everything is also appended to batches/<batch>/logs/publish.log, upload progress included
+    log = _run_logger("publish", batch_paths(cfg, batch).logs)
+
+    def fail(e: Exception):
+        log(f"STOP: {e}")
+        raise typer.Exit(1)
+
+    def ask(question: str) -> bool:
+        log(f"asked: {question}")
+        yes = _ask(question)
+        log(f"answer: {'yes' if yes else 'no'}")
+        return yes
+
     books, sites, want = _report_inputs(cfg, store, batch)
     folder = rp.latest_report(batch_paths(cfg, batch).report, batch)
     if folder is None:
-        _fail(ValueError(f"no report folder for {batch!r} in {batch_paths(cfg, batch).report}: run `wtb report {batch}`"))
+        fail(ValueError(f"no report folder for {batch!r} in {batch_paths(cfg, batch).report}: run `wtb report {batch}`"))
     fp = rp.source_fingerprint(store, batch, books, sites, want)
     try:
         bt.require(store, batch, "report", fp, f"wtb confirm report {batch}")
     except bt.GateError as e:
-        _fail(e)
+        fail(e)
     man = pb.manifest(folder)
     if man["source_fingerprint"] != fp:
-        _fail(ValueError(f"{folder.name} was built before the last change: run `wtb report {batch}` again"))
+        fail(ValueError(f"{folder.name} was built before the last change: run `wtb report {batch}` again"))
     problems, seen = rp.check_report(folder, store, sites, want)
     if problems:
         _print_check(problems, seen)
+        log(f"report check: {len(problems)} problems")
         raise typer.Exit(1)
-    typer.echo(f"report {folder.name}: check passed ({seen['files']} files, {seen['price_cells']} prices)")
+    log(f"report {folder.name}: check passed ({seen['files']} files, {seen['price_cells']} prices)")
 
     drive = up.Rclone(cfg.section("upload").get("remote", "wtb"))
     try:
@@ -550,7 +564,7 @@ def publish(batch: str,
         state = pb.drive_state(store, batch)
         placed, todo, renamed = pb.plan_screens(man, remote, state.get("files", {}))
     except (up.RcloneError, ValueError) as e:
-        _fail(e)
+        fail(e)
     folder_shared = bool(folder_id and state.get("folder_id") == folder_id and state.get("folder_shared"))
     if folder_shared:
         for r in placed.values():
@@ -558,7 +572,7 @@ def publish(batch: str,
     n_shots = len(pb.screenshot_entries(man))
     unshared = sum(not r.shared for r in placed.values())
     need_share = (not folder_shared) if mode == "folder" else bool(todo or renamed or unshared)
-    typer.echo(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}"
+    log(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}"
                f"{', shared by link' if folder_shared else ''}; screenshots {n_shots}: {len(placed)} already "
                f"there, {len(todo) + len(renamed)} to upload; sharing: {mode}")
 
@@ -573,12 +587,12 @@ def publish(batch: str,
         elif need_share:
             what.append(f"give {len(todo) + len(renamed) + unshared} screenshots 'anyone with the link can view' "
                         f"(the folders' own sharing is not changed)")
-        if not _ask("Publish to Drive: " + "; ".join(what) + "?"):
-            typer.echo("nothing uploaded or shared; nothing recorded")
+        if not ask("Publish to Drive: " + "; ".join(what) + "?"):
+            log("nothing uploaded or shared; nothing recorded")
             raise typer.Exit(1)
         try:
             folder_id = folder_id or pb.ensure_folder(drive, base)
-            new, problems = pb.upload_screens(drive, base, folder, man, todo, renamed, typer.echo)
+            new, problems = pb.upload_screens(drive, base, folder, man, todo, renamed, log)
             placed.update(new)
             if folder_shared:
                 for r in new.values():
@@ -588,21 +602,21 @@ def publish(batch: str,
                 problems += pb.share_folder(drive, base, placed)
                 folder_shared = not problems
                 if folder_shared:
-                    typer.echo(f"shared the folder {base!r}: anyone with the link can view")
+                    log(f"shared the folder {base!r}: anyone with the link can view")
             elif need_share:
                 problems += pb.share(drive, base, placed, on_shared=lambda r: pb.save_drive_state(
                     store, batch, base, folder_id, placed, folder_shared))
         except up.RcloneError as e:
-            _fail(e)
+            fail(e)
         for p in problems:
-            typer.echo(f"  PROBLEM {p}")
+            log(f"  PROBLEM {p}")
         if problems:
             raise typer.Exit(1)
     pb.save_drive_state(store, batch, base, folder_id, placed, folder_shared)
     missing = [f["file"] for f in pb.screenshot_entries(man) if f["file"] not in placed]
     if missing:
-        _fail(ValueError(f"{len(missing)} screenshots are not on Drive, e.g. {missing[0]}: nothing published"))
-    typer.echo(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link"
+        fail(ValueError(f"{len(missing)} screenshots are not on Drive, e.g. {missing[0]}: nothing published"))
+    log(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link"
                + (" (through the folder)" if folder_shared else ""))
 
     # 2. table-online.xlsx in the report folder, checked against the placed files and the Drive listing
@@ -619,11 +633,11 @@ def publish(batch: str,
         problems, n_links = pb.check_online(folder, man, placed)
     problems += pb.check_listing(drive, base, placed)
     problems += rp.check_report(folder, store, sites, want)[0]
-    typer.echo(f"{online.name}: {n_links} price links, each = the shared file of its screenshot in {base!r} "
+    log(f"{online.name}: {n_links} price links, each = the shared file of its screenshot in {base!r} "
                f"(sha256 checked in the Drive listing); differs from table.xlsx only in link targets: "
                f"{len(problems)} problems")
     for p in problems[:40]:
-        typer.echo(f"  {p}")
+        log(f"  {p}")
     if problems:
         raise typer.Exit(1)
     zpath = folder.with_name(folder.name + ".zip")
@@ -631,52 +645,52 @@ def publish(batch: str,
         in_zip = f"{folder.name}/{pb.ONLINE_NAME}" in z.namelist()
     if written or not in_zip:
         rp.write_zip(folder, zpath)
-        typer.echo(f"zip rebuilt with {pb.ONLINE_NAME}: {zpath.name} ({zpath.stat().st_size / 1e6:.1f} MB)")
+        log(f"zip rebuilt with {pb.ONLINE_NAME}: {zpath.name} ({zpath.stat().st_size / 1e6:.1f} MB)")
     zp = rp.check_zip(zpath)
     if zp:
-        _fail(ValueError("; ".join(zp)))
+        fail(ValueError("; ".join(zp)))
 
     # 3. the workbook into the batch folder: asks every time it uploads
     h = rp.sha256(online)
     try:
         name, existing = pb.remote_workbook(drive, base, online)
     except up.RcloneError as e:
-        _fail(e)
+        fail(e)
     if existing is not None:
         book = pb.Remote(name, existing["ID"], h)
-        typer.echo(f"{base}/{name}: these exact bytes are already on Drive ({existing['ID']}): not uploaded again")
-    elif not _ask(f"Upload {online.name} ({online.stat().st_size / 1e3:.0f} KB, sha256 {h[:12]}) to the Drive "
+        log(f"{base}/{name}: these exact bytes are already on Drive ({existing['ID']}): not uploaded again")
+    elif not ask(f"Upload {online.name} ({online.stat().st_size / 1e3:.0f} KB, sha256 {h[:12]}) to the Drive "
                   f"folder {base!r} as {name!r}? Its sharing is not changed."):
-        typer.echo(f"not uploaded: {online} is ready locally; nothing recorded")
+        log(f"not uploaded: {online} is ready locally; nothing recorded")
         raise typer.Exit(1)
     else:
         try:
             book = pb.upload_workbook(drive, base, online, name)
         except up.RcloneError as e:
-            _fail(e)
-        typer.echo(f"uploaded {base}/{name} ({book.id}); sha256 read back from Drive = local {h[:12]}")
+            fail(e)
+        log(f"uploaded {base}/{name} ({book.id}); sha256 read back from Drive = local {h[:12]}")
 
     # 4. links opened with no Google session, as a reader of the workbook would
     fails = 0
     if folder_shared:
         perms = up.is_anyone_reader(drive.dir_permissions(base))
         fails += perms is False
-        typer.echo(f"  folder {base}: anyone-with-link permission: {perms}")
+        log(f"  folder {base}: anyone-with-link permission: {perms}")
     for r in random.sample(sorted(placed.values(), key=lambda r: r.path), min(check, len(placed))):
         ok, why = up.check_public(r.url)
         perms = None if folder_shared else up.is_anyone_reader(drive.permissions(base, r.path))
         fails += not ok or perms is False
-        typer.echo(f"  check {r.path}: {'opens' if ok else 'FAILS'} without sign-in ({why})"
+        log(f"  check {r.path}: {'opens' if ok else 'FAILS'} without sign-in ({why})"
                    + (" (inherited from the folder)" if folder_shared else f"; anyone-with-link permission: {perms}"))
     if fails:
-        _fail(ValueError(f"{fails} links do not open without a Google session: not recorded as published"))
+        fail(ValueError(f"{fails} links do not open without a Google session: not recorded as published"))
     pb.record(store, batch, {"layout": "batch-folder", "report": folder.name, "table_sha256": h,
                              "zip_sha256": rp.sha256(zpath), "drive_folder": base, "drive_folder_id": folder_id,
                              "drive_name": book.path, "drive_id": book.id, "price_links": n_links,
                              "screenshots": len(placed), "opened": min(check, len(placed)),
                              "sharing": "folder" if folder_shared else "files"})
     _write_readme(cfg, store, batch)
-    typer.echo(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "
+    log(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "
                f"local copy {online}")
 
 

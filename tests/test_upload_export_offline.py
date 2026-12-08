@@ -198,3 +198,44 @@ def test_cell_value_must_equal_visible_price():
     a = SiteAttempt(book_id="b", site="ebay", status="ok", price="8.90", currency="EUR", visible_price="EUR 9.80")
     with pytest.raises(ValueError):
         ex.cell_value(a)
+
+
+# --- upload progress (a fake rclone binary: prints what `rclone copy -v` prints) -------------------------
+
+RCLONE_V = """2026/12/08 16:56:02 INFO  : Starting bandwidth limiter at 400Ki Byte/s
+2026/12/08 16:56:04 INFO  : B001/a.jpg: Copied (new)
+2026/12/08 16:56:05 NOTICE: Failed to copy B002/b.jpg: googleapi: Error 403: Rate Limit Exceeded
+2026/12/08 16:56:06 INFO  :   878.906 KiB / 1.2 MiB, 70%, 434.461 KiB/s, ETA 1s
+2026/12/08 16:56:07 INFO  : B002/b.jpg: Copied (new)
+"""
+
+
+def _fake_rclone(tmp_path, code=0):
+    out = tmp_path / "rclone_out.txt"
+    out.write_text(RCLONE_V)
+    exe = tmp_path / "rclone"
+    exe.write_text(f"#!/bin/sh\ncat {out} >&2\nexit {code}\n")
+    exe.chmod(0o755)
+    return str(exe)
+
+
+def test_progress_line_classifies_rclone_output():
+    lines = RCLONE_V.splitlines()
+    assert up.progress_line(lines[1]) == ("copied", "B001/a.jpg")
+    assert up.progress_line(lines[2])[0] == "problem" and "Rate Limit" in up.progress_line(lines[2])[1]
+    assert up.progress_line(lines[3]) == ("stats", "878.906 KiB / 1.2 MiB, 70%, 434.461 KiB/s, ETA 1s")
+    assert up.progress_line(lines[0])[0] == "other"
+
+
+def test_logged_copy_reports_each_file_stats_and_problems(tmp_path):
+    seen = []
+    up.Rclone("wtb", binary=_fake_rclone(tmp_path)).copy_files(tmp_path, ["B001/a.jpg", "B002/b.jpg"], "F", log=seen.append)
+    assert seen[0] == "  uploaded 1/2: B001/a.jpg" and seen[-1] == "  uploaded 2/2: B002/b.jpg"
+    assert any("Rate Limit Exceeded" in s for s in seen) and any("70%" in s and "ETA" in s for s in seen)
+
+
+def test_logged_copy_that_fails_raises_with_rclone_output(tmp_path):
+    seen = []
+    with pytest.raises(up.RcloneError, match="Rate Limit"):
+        up.Rclone("wtb", binary=_fake_rclone(tmp_path, code=1)).copy_files(tmp_path, ["B001/a.jpg"], "F", log=seen.append)
+    assert seen[0] == "  uploaded 1/1: B001/a.jpg"
