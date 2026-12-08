@@ -90,8 +90,13 @@ def test_report_folder_layout_and_relative_links(env):
     assert wb["винятки"]["K2"].value == "P003"
     page = (folder / "index.html").read_text()
     assert "http" not in page.split("<main>")[1].replace("https://abebooks/x", "").replace("https://amazon/x", "")
+    # the exception has no screenshot: its photo is copied to exception_photos/ and column K links to it
+    assert sorted(p.name for p in (folder / "exception_photos").iterdir()) == ["B002_P003.jpg"]
+    assert wb["винятки"]["K2"].hyperlink.target == "exception_photos/B002_P003.jpg"
+    assert ws["K2"].hyperlink is None  # a priced book links its screenshots, not its photos
+    assert (folder / "exception_photos" / "B002_P003.jpg").read_bytes() == (folder / "photos" / "P003.jpg").read_bytes()
     problems, seen = rp.check_report(folder, store, SITES, 3)
-    assert problems == [] and seen["price_cells"] == 2 and seen["xlsx_links"] == 2
+    assert problems == [] and seen["price_cells"] == 2 and seen["xlsx_links"] == 3 and seen["photo_links"] == 1
     assert (tmp_path / "batches" / "shelf" / "3-report" / "shelf_2026-11-27.zip").is_file()
 
 
@@ -174,3 +179,29 @@ def test_manifest_lists_every_file(env):
     assert man["counts"]["photos"] == 3 and man["counts"]["screenshots"] == 2
     shots = [f for f in man["files"] if f["kind"] == "screenshot"]
     assert {(f["book"], f["site"], f["col"]) for f in shots} == {("B001", "abebooks", 1), ("B001", "amazon", 2)}
+
+
+def test_every_book_without_a_screenshot_gets_its_photos_linked(env):
+    tmp_path, store, books = env
+    for site in SITES[:2]:  # b1 loses both prices: every site searched, nothing qualified
+        store.put("b1", STAGE_PREFIX + site, VERSION, SiteAttempt(book_id="b1", site=site, status="none"))
+    folder = _build(tmp_path, store, books)
+    assert not (folder / "screenshots").exists()
+    assert sorted(p.name for p in (folder / "exception_photos").iterdir()) == \
+        ["B001_P001.jpg", "B001_P002.jpg", "B002_P003.jpg"]
+    wb = load_workbook(folder / "table.xlsx")
+    assert wb["нема пропозицій"]["K2"].value == "P001, P002"
+    assert wb["нема пропозицій"]["K2"].hyperlink.target == "exception_photos/B001_P001.jpg"
+    assert wb["винятки"]["K2"].hyperlink.target == "exception_photos/B002_P003.jpg"
+    man = json.loads((folder / "manifest.json").read_text())
+    assert man["counts"]["exception_photos"] == 3
+    assert {(f["book"], f["photo"]) for f in man["files"] if f["kind"] == "exception_photo"} == \
+        {("B001", "P001"), ("B001", "P002"), ("B002", "P003")}
+    problems, seen = rp.check_report(folder, store, SITES, 3)
+    assert problems == [] and seen["photo_links"] == 2
+    # a missing or wrong photo link is caught
+    wb["нема пропозицій"]["K2"].hyperlink = None
+    wb["винятки"]["K2"].hyperlink = "exception_photos/B001_P001.jpg"
+    wb.save(folder / "table.xlsx")
+    text = "\n".join(rp.check_report(folder, store, SITES, 3)[0])
+    assert "нема пропозицій!K2 (b1): photo link ''" in text and "винятки!K2 (b2): photo link" in text

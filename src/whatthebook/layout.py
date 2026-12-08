@@ -100,7 +100,7 @@ Status (from `uv run wtb status {p.name}`):
 | `2-capture/screens/` | the priced screenshots (each price is outlined) | anyone |
 | `2-capture/rejected/`, `unused/` | captures that failed a check or a rejected price; valid captures not needed | for audits |
 | `2-capture/attempts.csv`, `books.csv`, `exceptions.csv`, `summary.json` | every site attempt, prices per book, rejected prices, counts | anyone |
-| `3-report/{p.name}_<date>/` + `.zip` | the deliverable: `index.html`, `table.xlsx`, photos, screenshots (relative links) | owner, recipients |
+| `3-report/{p.name}_<date>/` + `.zip` | the deliverable: `index.html`, `table.xlsx`, photos, screenshots, exception_photos/ (photos of the books with no screenshot, linked from column K; relative links) | owner, recipients |
 | `logs/` | one log per command, appended run after run | troubleshooting |
 
 Rebuilt from the cache `work/state.db` by the batch commands; do not edit anything here except the two gate

@@ -570,22 +570,24 @@ def publish(batch: str,
         for r in placed.values():
             r.shared = True
     n_shots = len(pb.screenshot_entries(man))
+    n_exc = len(pb.uploaded_entries(man)) - n_shots
     unshared = sum(not r.shared for r in placed.values())
     need_share = (not folder_shared) if mode == "folder" else bool(todo or renamed or unshared)
     log(f"Drive folder {drive.path(base)}: {'exists' if folder_id else 'not created yet'}"
-               f"{', shared by link' if folder_shared else ''}; screenshots {n_shots}: {len(placed)} already "
-               f"there, {len(todo) + len(renamed)} to upload; sharing: {mode}")
+               f"{', shared by link' if folder_shared else ''}; screenshots {n_shots} + exception photos {n_exc}: "
+               f"{len(placed)} already there, {len(todo) + len(renamed)} to upload; sharing: {mode}")
 
     # 1. the batch folder and its screenshots (asks every run that changes something on Drive)
     if todo or renamed or need_share:
         what = [f"create the folder {base!r} in the root of the shared folder"] if not folder_id else []
         if todo or renamed:
-            what.append(f"upload {len(todo) + len(renamed)} screenshots into {base}/{pb.SHOTS_DIR}/")
+            what.append(f"upload {len(todo) + len(renamed)} files (screenshots into {base}/{pb.SHOTS_DIR}/, photos "
+                        f"of the books with no screenshot into {base}/{pb.EXC_DIR}/)")
         if need_share and mode == "folder":
             what.append(f"share the folder {base!r} 'anyone with the link can view' (everything in it inherits "
                         f"that, {pb.ONLINE_NAME} included; the shared root folder is not changed)")
         elif need_share:
-            what.append(f"give {len(todo) + len(renamed) + unshared} screenshots 'anyone with the link can view' "
+            what.append(f"give {len(todo) + len(renamed) + unshared} files 'anyone with the link can view' "
                         f"(the folders' own sharing is not changed)")
         if not ask("Publish to Drive: " + "; ".join(what) + "?"):
             log("nothing uploaded or shared; nothing recorded")
@@ -613,10 +615,11 @@ def publish(batch: str,
         if problems:
             raise typer.Exit(1)
     pb.save_drive_state(store, batch, base, folder_id, placed, folder_shared)
-    missing = [f["file"] for f in pb.screenshot_entries(man) if f["file"] not in placed]
+    missing = [f["file"] for f in pb.uploaded_entries(man) if f["file"] not in placed]
     if missing:
-        fail(ValueError(f"{len(missing)} screenshots are not on Drive, e.g. {missing[0]}: nothing published"))
-    log(f"screenshots in {base}/{pb.SHOTS_DIR}/: {len(placed)}, all shared by link"
+        fail(ValueError(f"{len(missing)} files are not on Drive, e.g. {missing[0]}: nothing published"))
+    log(f"in {base}/: {n_shots} screenshots ({pb.SHOTS_DIR}/) + {n_exc} exception photos ({pb.EXC_DIR}/), all shared "
+        f"by link"
                + (" (through the folder)" if folder_shared else ""))
 
     # 2. table-online.xlsx in the report folder, checked against the placed files and the Drive listing
@@ -687,7 +690,7 @@ def publish(batch: str,
     pb.record(store, batch, {"layout": "batch-folder", "report": folder.name, "table_sha256": h,
                              "zip_sha256": rp.sha256(zpath), "drive_folder": base, "drive_folder_id": folder_id,
                              "drive_name": book.path, "drive_id": book.id, "price_links": n_links,
-                             "screenshots": len(placed), "opened": min(check, len(placed)),
+                             "screenshots": n_shots, "exception_photos": n_exc, "opened": min(check, len(placed)),
                              "sharing": "folder" if folder_shared else "files"})
     _write_readme(cfg, store, batch)
     log(f"published: https://drive.google.com/drive/folders/{folder_id} ({base}/{name}: {book.url}); "

@@ -25,6 +25,7 @@ SITES = ["abebooks", "amazon", "ebay", "worldofbooks", "thriftbooks"]
 DAY = "2026-11-27"
 F = f"shelf_{DAY}"  # the Drive folder: config [publish] folder = "{report}"
 ABE, AMZ = "screenshots/B001_First_Book-abebooks.jpg", "screenshots/B001_First_Book-amazon.jpg"
+EXC = "exception_photos/B002_P003.jpg"  # b2 (an exception) has no screenshot: its photo goes online too
 
 
 class TreeDrive(up.Rclone):
@@ -162,12 +163,15 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
     assert [d for d in drive.dirs if "/" not in d] == [F]  # one folder in the root, named after the report
-    assert set(drive.files) == {f"{F}/{ABE}", f"{F}/{AMZ}", f"{F}/table-online.xlsx"}
+    assert set(drive.files) == {f"{F}/{ABE}", f"{F}/{AMZ}", f"{F}/{EXC}", f"{F}/table-online.xlsx"}
+    assert drive.files[f"{F}/{EXC}"]["Hashes"]["sha256"] == rp.sha256(folder / EXC)
     online = folder / pb.ONLINE_NAME
     wb = load_workbook(online)
     ws = wb["Каталог"]
     assert ws["E2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files[f'{F}/' + ABE]['ID']}/view"
     assert ws["F2"].hyperlink.target == f"https://drive.google.com/file/d/{drive.files[f'{F}/' + AMZ]['ID']}/view"
+    assert wb["винятки"]["K2"].hyperlink.target == \
+        f"https://drive.google.com/file/d/{drive.files[f'{F}/' + EXC]['ID']}/view"
     assert pb.diff_tables(folder / "table.xlsx", online) == []
     meta = {r[0].value: r[1].value for r in wb["meta"].iter_rows()}
     assert f"{F}/screenshots" in meta["посилання"]
@@ -175,7 +179,8 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     # one sharing call: the batch folder (everything in it inherits it); the root is not touched
     assert drive.links == [F]
     assert "folder " + F + ": anyone-with-link permission: True" in r.output
-    assert sorted(opened) == sorted([ws["E2"].hyperlink.target, ws["F2"].hyperlink.target])
+    assert sorted(opened) == sorted([ws["E2"].hyperlink.target, ws["F2"].hyperlink.target,
+                                     wb["винятки"]["K2"].hyperlink.target])
     # stage 7 (the M5 screenshots folder) is not used
     assert store.get(rp.sha256(folder / ABE), up.STAGE, up.VERSION, up.DriveFile) is None
     assert rp.check_report(folder, store, SITES, 3)[0] == []
@@ -186,7 +191,7 @@ def test_publish_creates_the_batch_folder_with_screenshots_and_workbook(env):
     assert rec["drive_folder_id"] == drive.dirs[F] and rec["drive_id"] == drive.files[f"{F}/table-online.xlsx"]["ID"]
     assert "publish      done" in _status()
     plog = (tmp_path / "batches" / "shelf" / "logs" / "publish.log").read_text()
-    assert plog.startswith("\n===== ") and "uploading 2 screenshots" in plog  # header: date + argv
+    assert plog.startswith("\n===== ") and "uploading 2 screenshots" in plog and "uploading 1 exception photos" in plog  # header: date + argv
     assert "asked: Publish to Drive" in plog and plog.count("answer: yes") == 2 and "published: " in plog
 
 
@@ -197,7 +202,7 @@ def test_rerun_uploads_nothing_and_asks_nothing(env):
     before = {k: dict(v) for k, v in drive.files.items()}
     r = _publish()  # no input: a question would abort
     assert r.exit_code == 0, r.output
-    assert "2 already there, 0 to upload" in r.output and "already on Drive" in r.output
+    assert "3 already there, 0 to upload" in r.output and "already on Drive" in r.output
     assert drive.files == before
 
 
@@ -214,7 +219,7 @@ def test_no_to_the_workbook_keeps_it_local(env):
     folder = _report(env)
     r = _publish("y\nn\n")
     assert r.exit_code == 1 and "nothing recorded" in r.output
-    assert f"{F}/table-online.xlsx" not in drive.files and len(drive.files) == 2
+    assert f"{F}/table-online.xlsx" not in drive.files and len(drive.files) == 3
     assert pb.last(store, "shelf") is None and (folder / pb.ONLINE_NAME).is_file()
     assert rp.check_report(folder, store, SITES, 3)[0] == []
     assert "publish      pending" in _status()
@@ -248,7 +253,7 @@ def test_a_failed_folder_share_resumes_without_uploading_again(env):
     drive.fail_link = set()
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    assert "2 already there, 0 to upload" in r.output and "share the folder" in r.output
+    assert "3 already there, 0 to upload" in r.output and "share the folder" in r.output
     assert {k: v["ID"] for k, v in drive.files.items() if k in ids} == ids
     assert drive.links == [F]
 
@@ -269,8 +274,8 @@ def test_files_mode_shares_each_screenshot_and_resumes(env, files_mode):
     drive.fail_link = set()
     r = _publish("y\ny\n")
     assert r.exit_code == 0, r.output
-    assert "give 1 screenshots" in r.output
-    assert sorted(drive.links) == [f"{F}/{ABE}", f"{F}/{AMZ}"]  # the folder and the workbook are not shared
+    assert "give 1 files" in r.output
+    assert sorted(drive.links) == sorted([f"{F}/{ABE}", f"{F}/{AMZ}", f"{F}/{EXC}"])  # the folder and the workbook are not shared
     assert pb.last(store, "shelf")["sharing"] == "files"
 
 
@@ -283,9 +288,11 @@ def test_checks_catch_a_wrong_link_any_other_difference_and_a_listing_mismatch(e
     wb = load_workbook(online)
     ws = wb["Каталог"]
     ws["E2"].hyperlink, ws["C2"] = ws["F2"].hyperlink.target, 1991  # E2 opens F2's screenshot; year changed
+    wb["винятки"]["K2"].hyperlink = ws["F2"].hyperlink.target  # the exception's photo link opens a screenshot
     wb.save(online)
     text = "\n".join(pb.check_online(folder, pb.manifest(folder), placed)[0])
     assert "Каталог!E2 (b1): link" in text and "Каталог!C2: (1990" in text
+    assert "винятки!K2 (b2): photo link" in text
     assert any("sha256 differs" in p for p in rp.check_report(folder, store, SITES, 3)[0])
     drive.files[f"{F}/{AMZ}"]["Hashes"] = {"sha256": "0" * 64}  # Drive no longer holds those bytes
     assert pb.check_listing(drive, F, placed) == [

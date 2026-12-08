@@ -37,14 +37,20 @@
 - `table.xlsx` is the same `collect`/`write` as `wtb export`; only each price cell's link differs
   (`screenshots/B###_<file>`, relative to the workbook) plus column K `фото` (the book's photo IDs). The `meta`
   sheet's `посилання` row explains the relative links. Rows are in B### order.
+- `exception_photos/B###_P###.jpg` (owner, 2026-12-08): every book with no screenshot (sheets `нема пропозицій`,
+  `винятки`, and `перевірка` rows without a price) gets its photos copied here (original bytes, one file per photo,
+  all of a book's photos share its `B###` prefix), and its column K cell links to the first one. So an exception
+  or a book without offers can be found and checked by hand from the table. Priced books' K cells stay plain text.
 - `index.html` reuses the `output/index.html` style but shows only what the reader needs: photos (thumbnails in
   `photos/small/`, linking to the full photo), identification, each site's price next to its screenshot. Shop
   listing addresses are text, not links, so every `href`/`src` is relative and nothing loads from the internet.
-- `manifest.json`: every file with its sha256; per screenshot the book, site, price column, price and URL.
+- `manifest.json`: every file with its sha256; per screenshot the book, site, price column, price and URL; per
+  exception photo (kind `exception_photo`) the book and photo; `counts.exception_photos`.
 - `check_report` (run by `wtb report`, `wtb confirm report`, `wtb report-check DIR`): every `href`/`src` of
   `index.html` and every hyperlink of `table.xlsx` is relative, stays inside the folder and exists; every price
-  cell links to its manifest screenshot and equals its visible price; every manifest file's sha256 matches; no
-  unlisted files. With the cache: every screenshot's sha256 equals the attempt's file, the photo IDs match the
+  cell links to its manifest screenshot and equals its visible price; column K of a book with exception photos
+  links to its first one, a row with no price and no such photo is a problem; each exception photo has the
+  bytes of its `photos/P###`; every manifest file's sha256 matches; no unlisted files. With the cache: every screenshot's sha256 equals the attempt's file, the photo IDs match the
   batch, and the counts match (photos = batch photos, screenshots = prices in use).
 - Gate `report` (`wtb confirm report`): the newest folder of the batch must be built from the current content
   (a fingerprint of both gates and the IDs, stored in the manifest) and pass the check; the owner answers y/N.
@@ -58,7 +64,8 @@ is one folder online, like the report folder locally.
 <shared folder>/
   <report>/                      config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>; or "{batch}", "{date}"
     screenshots/B###_<file>.jpg  the report's screenshots, same layout as the report's screenshots/
-    table-online.xlsx            table.xlsx, price links -> the files above
+    exception_photos/B###_P###.jpg  the photos of the books with no screenshot (the report's exception_photos/)
+    table-online.xlsx            table.xlsx, price links and column K photo links -> the files above
 ```
 
 - `wtb publish BATCH` needs gate `report` (current) and the newest report folder passing `check_report`.
@@ -73,6 +80,10 @@ is one folder online, like the report folder locally.
 - Progress: the screenshot copy runs `rclone copy -v --stats 30s --stats-one-line` and turns its output into
   log lines (`uploaded k/N <file>`, stats with % and ETA, rclone ERROR/NOTICE lines such as Drive rate limits);
   the whole run goes to `batches/<batch>/logs/publish.log` (`upload.progress_line`, `Rclone._stream`).
+- Exception photos (2026-12-08) go through exactly the same path as screenshots: listed, planned, uploaded
+  (one `copy --files-from-raw` per subfolder), sha256 read back, shared through the folder (or per file in
+  mode `files`), cached in `publish-drive`. A batch published before this gets them on its next publish after
+  `wtb report` is rebuilt (the gate stays confirmed: its fingerprint is the content, not the files).
 - Screenshots: one `copy --files-from-raw` for the new ones. A path already holding other bytes is never
   overwritten; the new file goes to `<stem>-<sha8>.jpg`. After the copy, Drive's sha256 must equal the
   manifest's.
@@ -89,7 +100,8 @@ is one folder online, like the report folder locally.
   (`export.DRIVE_NOTE`, folder `<report>/screenshots`). It is listed in `manifest.json` under `online` (file,
   sha256), so `check_report` accepts it, and the zip is rebuilt with it.
 - Checks before the workbook upload (`check_online`, `check_listing`, `diff_tables`): every price cell links to
-  the shared batch-folder file of its manifest screenshot; every hyperlink is a Drive link; the listing has
+  the shared batch-folder file of its manifest screenshot; column K of a book with no screenshot links to the
+  shared file of its first exception photo; every hyperlink is a Drive link; the listing has
   each file at its path with that ID and sha256; the two workbooks are equal in every cell's value, number
   format, font and link presence, column widths and frozen panes, except link targets and the `посилання` row.
 - The workbook goes to `<report>/table-online.xlsx` (same never-overwrite rule: `table-online-<sha8>.xlsx`); its

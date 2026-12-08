@@ -9,6 +9,8 @@ only, so the folder (or the extracted zip) works at any path, on any machine, wi
     photos/P###.jpg     the batch's photos, original bytes, renamed by their gate-2.1 ID
     photos/small/       thumbnails for index.html
     screenshots/        the priced screenshots, flat: `B###_<Title>-<Site>-<price column>.jpg` (B### = the book)
+    exception_photos/   the photos of every book with no screenshot (no offers, exceptions, to check), flat:
+                        `B###_P###.jpg`; column K of such a row links to the book's first one (owner, 2026-12-08)
     manifest.json       every file with its sha256, and the book/site/price of every screenshot
     README.txt          what is where
 
@@ -40,6 +42,7 @@ from .offers import PRICED_STATUSES, STAGE_PREFIX, VERSION
 
 REPORT_VERSION = 1
 ONLINE_NAME = "table-online.xlsx"  # written by `wtb publish` (stages/publish.py), listed under manifest["online"]
+EXC_DIR = "exception_photos"  # photos of the books with no screenshot, linked from column K
 THUMB_PX = 480
 LOCAL_NOTE = ("кожна ціна відкриває скриншот у папці screenshots/ поруч із цим файлом (відносне посилання: "
               "папку можна переносити цілком), де ця ціна обведена")
@@ -102,14 +105,16 @@ def plan(store, batch: str, books: list[Book], sites: list[str], want: int) -> d
                        "norm": Path(ph.norm_path) if ph and ph.norm_path else None,
                        "file": f"photos/{v['id']}{src.suffix.lower()}", "thumb": f"photos/small/{v['id']}.jpg"})
     by_pid = {p["photo_id"]: p for p in photos}
-    shots, codes = [], {}
+    shots, codes, exc = [], {}, []
     for b in books:
         code = bmap[b.id]
-        codes[b.id] = ", ".join(dict.fromkeys(by_pid[p.split("#")[0]]["id"] for p in b.photo_ids
-                                              if p.split("#")[0] in by_pid))
-        if b.status not in PRICED_STATUSES:
-            continue
-        used = [a for _, a, role in book_attempts(store, b, sites, want) if role == "used"]
+        own = [by_pid[pid] for pid in dict.fromkeys(p.split("#")[0] for p in b.photo_ids) if pid in by_pid]
+        codes[b.id] = ", ".join(p["id"] for p in own)
+        used = [a for _, a, role in book_attempts(store, b, sites, want) if role == "used"] \
+            if b.status in PRICED_STATUSES else []
+        if not used:  # no screenshot: the photos go to exception_photos/ so the row can be checked by hand
+            exc += [{"book_id": b.id, "book": code, "photo": p["id"], "photo_id": p["photo_id"], "src": p["src"],
+                     "file": f"{EXC_DIR}/{code}_{p['id']}{p['src'].suffix.lower()}"} for p in own]
         for col, a in enumerate(used, 1):
             src = Path(a.screenshot)
             if not src.is_file():
@@ -117,7 +122,17 @@ def plan(store, batch: str, books: list[Book], sites: list[str], want: int) -> d
             shots.append({"book_id": b.id, "book": code, "site": a.site, "col": col, "price": a.price,
                           "currency": a.currency, "visible_price": a.visible_price, "url": a.url,
                           "src": src, "file": f"screenshots/{code}_{src.name}"})
-    return {"reg": reg, "photos": photos, "shots": shots, "book_codes": dict(bmap), "photo_codes": codes}
+    return {"reg": reg, "photos": photos, "shots": shots, "exc_photos": exc, "book_codes": dict(bmap),
+            "photo_codes": codes}
+
+
+def photo_links(entries) -> dict[str, str]:
+    """book id -> its first exception photo (column K's link), from plan entries or manifest files."""
+    out: dict[str, str] = {}
+    for e in entries:
+        if e.get("kind", "exception_photo") == "exception_photo":
+            out.setdefault(e["book_id"], e["file"])
+    return out
 
 
 # --- build --------------------------------------------------------------------------------------------
@@ -160,17 +175,23 @@ def build(store, reports_dir: Path, batch: str, books: list[Book], sites: list[s
         files.append({"file": s["file"], "sha256": _copy(s["src"], part / s["file"]), "kind": "screenshot",
                       **{k: s[k] for k in ("book_id", "book", "site", "col", "price", "currency", "visible_price",
                                            "url")}})
+    for e in pl["exc_photos"]:
+        files.append({"file": e["file"], "sha256": _copy(e["src"], part / e["file"]), "kind": "exception_photo",
+                      **{k: e[k] for k in ("book_id", "book", "photo", "photo_id")}})
     rel = {(s["book_id"], s["site"]): s["file"] for s in pl["shots"]}
     rows = ex.collect(store, books, sites, want, link_for=lambda a: (rel[(a.book_id, a.site)], False))
     rows.sort(key=lambda r: pl["book_codes"][r.book.id])
     meta = ex.meta_rows(rows, "", version, LOCAL_NOTE)
     meta["фото"] = ("Колонка K: фото книги в папці photos/ (ідентифікатори P###); скриншоти — у папці screenshots/, "
-                    "назва файлу починається з B### (номер книги в index.html)")
+                    "назва файлу починається з B### (номер книги в index.html). Для книг без жодного скриншота "
+                    "(нема пропозицій, винятки, перевірка) колонка K відкриває фото книги в папці "
+                    f"{EXC_DIR}/ (B###_P###.jpg; усі фото цієї книги мають той самий префікс B###)")
     meta["партія"] = batch
-    ex.write(rows, part / "table.xlsx", meta, pl["photo_codes"])
+    ex.write(rows, part / "table.xlsx", meta, pl["photo_codes"], photo_links(pl["exc_photos"]))
     (part / "index.html").write_text(render_index(store, batch, books, rows, pl, sites, want, day))
     built_at = datetime.now(timezone.utc).isoformat()
     counts = {"books": len(books), "photos": len(pl["photos"]), "screenshots": len(pl["shots"]),
+              "exception_photos": len(pl["exc_photos"]),
               "sheets": {s: sum(r.sheet == s for r in rows) for s in ex.SHEETS[:4]}}
     manifest = {"report_version": REPORT_VERSION, "batch": batch, "name": name, "built_at": built_at,
                 "wtb_version": version, "source_fingerprint": source_fingerprint(store, batch, books, sites, want),
@@ -213,6 +234,8 @@ internet (the shop listing addresses are shown as text).
 винятки {sh['винятки']}, meta
   photos/P###.*       the {counts['photos']} photos of the batch (original files, renamed by ID); photos/small/ = thumbnails
   screenshots/        the {counts['screenshots']} priced screenshots: B###_<Title>-<Site>-<price column>.jpg (B### = the book)
+  {EXC_DIR}/   the {counts.get('exception_photos', 0)} photos of the books with no screenshot (no offers, exceptions,
+                      to check): B###_P###.jpg; column K of their rows in table.xlsx opens the first one
   manifest.json       every file with its sha256; the book, site and price of every screenshot
 """
 
@@ -360,6 +383,12 @@ def check_report(folder: Path, store=None, sites: list[str] | None = None, want:
                 if why:
                     problems.append(f"index.html <{tag} {attr}={one[:80]!r}>: {why}")
     shots = {(f["book_id"], f["col"]): f for f in man["files"] if f["kind"] == "screenshot"}
+    seen["photo_links"] = 0
+    exc_links = photo_links(man["files"])
+    photo_sha = {f["photo_id"]: f["sha256"] for f in man["files"] if f["kind"] == "photo"}
+    for f in man["files"]:
+        if f["kind"] == "exception_photo" and photo_sha.get(f["photo_id"]) != f["sha256"]:
+            problems.append(f"manifest {f['file']}: not the bytes of photo {f['photo']}")
     if (folder / "table.xlsx").is_file():
         from openpyxl import load_workbook
         wb = load_workbook(folder / "table.xlsx")
@@ -377,6 +406,16 @@ def check_report(folder: Path, store=None, sites: list[str] | None = None, want:
                 continue
             for row in ws.iter_rows(min_row=2):
                 bid = row[9].value
+                kc = row[10] if len(row) > 10 else None
+                want_k = exc_links.get(bid)
+                got_k = kc.hyperlink.target if kc is not None and kc.hyperlink else ""
+                if want_k or got_k:
+                    seen["photo_links"] += 1
+                    if got_k != (want_k or ""):
+                        problems.append(f"table.xlsx {ws.title}!K{row[0].row} ({bid}): photo link {got_k!r} != "
+                                        f"{want_k!r}")
+                if kc is not None and kc.value and not want_k and all(c.value is None for c in row[4:7]):
+                    problems.append(f"table.xlsx {ws.title}!K{row[0].row} ({bid}): no price and no photo in {EXC_DIR}/")
                 for k, c in enumerate(row[4:7], 1):
                     if c.value is None:
                         continue

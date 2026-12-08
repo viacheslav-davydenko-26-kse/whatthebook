@@ -6,12 +6,14 @@ folder shared with the owner, `root_folder_id`).
     <remote root>/
       <report name>/                 config [publish] folder: "{report}" (default) = <batch>_<YYYY-MM-DD>, or "{batch}"
         screenshots/B###_<file>.jpg  the report's screenshots, same layout as the report folder, shared by link
-        table-online.xlsx            table.xlsx with each price link opening its screenshot in this folder
+        exception_photos/B###_P###.jpg  the photos of the books with no screenshot (report folder's exception_photos/)
+        table-online.xlsx            table.xlsx with each price link opening its screenshot in this folder, and
+                                     column K of a book with no screenshot opening its photo in exception_photos/
 
 Steps (the CLI asks before it uploads or shares anything, every run):
 1. The newest report folder must have gate 'report' confirmed for the current content and pass `check_report`.
 2. The batch folder is created (or found: exactly one of that name), and every screenshot of the report goes
-   to `screenshots/<name>` in it. A file already there with the same sha256 is adopted; one with the
+   to `screenshots/<name>` in it, every exception photo to `exception_photos/<name>`. A file already there with the same sha256 is adopted; one with the
    same path but other bytes is never overwritten: the new one is uploaded as `<stem>-<sha8>.jpg`. After the
    copy, Drive's sha256 must equal the local file's. Then the batch folder is shared "anyone with the link
    can view" in one call and everything in it inherits that (config [publish] share = "folder", the default;
@@ -38,7 +40,7 @@ from pathlib import Path
 from ..fsutil import atomic_path, write_text
 from . import export as ex
 from . import upload as up
-from .report import ONLINE_NAME, sha256
+from .report import EXC_DIR, ONLINE_NAME, photo_links, sha256
 
 STAGE, VERSION = "publish", 1  # the publish record of a batch (what was published, when)
 DRIVE_STAGE = "publish-drive"  # the batch folder and every file placed in it
@@ -76,6 +78,14 @@ def screenshot_entries(man: dict) -> list[dict]:
     return [f for f in man["files"] if f["kind"] == "screenshot"]
 
 
+UPLOADED_KINDS = {"screenshot": SHOTS_DIR, "exception_photo": EXC_DIR}  # manifest kind -> subfolder on Drive
+
+
+def uploaded_entries(man: dict) -> list[dict]:
+    """The report files that go to Drive: the screenshots and the exception photos."""
+    return [f for f in man["files"] if f["kind"] in UPLOADED_KINDS]
+
+
 # --- cache ----------------------------------------------------------------------------------------------
 
 def drive_state(store, batch: str) -> dict:
@@ -108,13 +118,16 @@ def ensure_folder(drive: up.Rclone, base: str) -> str:
     return fid
 
 
-def listing(drive: up.Rclone, base: str, sub: str = SHOTS_DIR) -> dict[str, dict]:
-    """Files under `<base>/<sub>/`, keyed by their path relative to `<base>`."""
-    try:
-        rows = drive.lsjson(base, sub, recursive=True)
-    except up.RcloneError:  # the subfolder does not exist yet
-        return {}
-    return {f"{sub}/{e['Path']}": e for e in rows}
+def listing(drive: up.Rclone, base: str, subs=tuple(UPLOADED_KINDS.values())) -> dict[str, dict]:
+    """Files under `<base>/<sub>/` for each subfolder, keyed by their path relative to `<base>`."""
+    out = {}
+    for sub in (subs,) if isinstance(subs, str) else subs:
+        try:
+            rows = drive.lsjson(base, sub, recursive=True)
+        except up.RcloneError:  # the subfolder does not exist yet
+            continue
+        out.update({f"{sub}/{e['Path']}": e for e in rows})
+    return out
 
 
 def _variant(rel: str, h: str) -> str:
@@ -127,7 +140,7 @@ def plan_screens(man: dict, remote: dict[str, dict], known: dict[str, dict]) -> 
     remote path) to upload under a `-<sha8>` name because another file holds that path)."""
     placed, todo, renamed = {}, [], []
     shared_ids = {v["id"] for v in known.values() if v.get("shared")}
-    for f in screenshot_entries(man):
+    for f in uploaded_entries(man):
         rel, h = f["file"], f["sha256"]
         for target in (rel, _variant(rel, h)):
             e = remote.get(target)
@@ -145,13 +158,16 @@ def plan_screens(man: dict, remote: dict[str, dict], known: dict[str, dict]) -> 
 def upload_screens(drive: up.Rclone, base: str, folder: Path, man: dict, todo: list[str],
                    renamed: list[tuple[str, str]], log=print) -> tuple[dict[str, Remote], list[str]]:
     """Copy the files, list again, keep only files whose Drive sha256 equals the manifest's."""
-    if todo:
-        log(f"uploading {len(todo)} screenshots -> {drive.path(base, SHOTS_DIR)}")
-        drive.copy_files(folder / SHOTS_DIR, [r.split("/", 1)[1] for r in todo], base, SHOTS_DIR, log=log)
+    for sub in dict.fromkeys(UPLOADED_KINDS.values()):
+        names = [r.split("/", 1)[1] for r in todo if r.split("/", 1)[0] == sub]
+        if names:
+            log(f"uploading {len(names)} {'screenshots' if sub == SHOTS_DIR else 'exception photos'} -> "
+                f"{drive.path(base, sub)}")
+            drive.copy_files(folder / sub, names, base, sub, log=log)
     for rel, target in renamed:
         log(f"uploading {rel} as {target} (a different file holds that path on Drive)")
         drive.copyto(folder / rel, base, target)
-    sha = {f["file"]: f["sha256"] for f in screenshot_entries(man)}
+    sha = {f["file"]: f["sha256"] for f in uploaded_entries(man)}
     remote = listing(drive, base)
     placed, problems = {}, []
     for rel, target in [(r, r) for r in todo] + renamed:
@@ -205,7 +221,8 @@ def online_note(drive_folder: str) -> str:
 
 
 def write_online(folder: Path, urls: dict[str, str], note: str) -> Path:
-    """`table-online.xlsx` = `table.xlsx` with each price link (a report path) replaced by `urls[path]`."""
+    """`table-online.xlsx` = `table.xlsx` with each link (a report path: a price's screenshot, column K's
+    exception photo) replaced by `urls[path]`."""
     from openpyxl import load_workbook
     wb = load_workbook(folder / "table.xlsx")
     for ws in wb.worksheets:
@@ -266,13 +283,15 @@ def diff_tables(local: Path, online: Path) -> list[str]:
 
 def check_online(folder: Path, man: dict, placed: dict[str, Remote]) -> tuple[list[str], int]:
     """(problems, price links checked): every price cell of `table-online.xlsx` links to the shared
-    batch-folder file holding its manifest screenshot's sha256; every other link is a Drive link too; the
-    workbook differs from `table.xlsx` only in link targets."""
+    batch-folder file holding its manifest screenshot's sha256; column K of a book with no screenshot links to
+    the shared file of its first exception photo; every other link is a Drive link too; the workbook differs
+    from `table.xlsx` only in link targets."""
     from openpyxl import load_workbook
     path = folder / ONLINE_NAME
     if not path.is_file():
         return [f"{ONLINE_NAME} missing"], 0
     shots = {(f["book_id"], f["col"]): f for f in screenshot_entries(man)}
+    exc = photo_links(man["files"])
     problems, seen = [], 0
     wb = load_workbook(path)
     for ws in wb.worksheets:
@@ -285,6 +304,15 @@ def check_online(folder: Path, man: dict, placed: dict[str, Remote]) -> tuple[li
             if ws.title not in ex.SHEETS[:4]:
                 continue
             bid = row[9].value
+            if bid in exc:
+                r = placed.get(exc[bid])
+                kc = row[10] if len(row) > 10 else None
+                target = kc.hyperlink.target if kc is not None and kc.hyperlink else ""
+                if r is None or not r.shared:
+                    problems.append(f"{ws.title}!K{row[0].row} ({bid}): {exc[bid]} is not on Drive and shared")
+                elif target != r.url:
+                    problems.append(f"{ws.title}!K{row[0].row} ({bid}): photo link {target!r} != {r.url!r} "
+                                    f"(the Drive file of {exc[bid]})")
             for k, c in enumerate(row[4:7], 1):
                 if c.value is None:
                     continue

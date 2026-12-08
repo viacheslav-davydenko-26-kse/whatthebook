@@ -165,8 +165,10 @@ def _book_exception_note(b: Book) -> str:
 PHOTO_HEAD, PHOTO_WIDTH = "фото", 16.0
 
 
-def write(rows: list[Row], out: Path, meta: dict, photo_codes: dict[str, str] | None = None) -> None:
-    """`photo_codes` (book id -> "P001, P002"), when given, adds column K `фото` (the report folder)."""
+def write(rows: list[Row], out: Path, meta: dict, photo_codes: dict[str, str] | None = None,
+          photo_links: dict[str, str] | None = None) -> None:
+    """`photo_codes` (book id -> "P001, P002"), when given, adds column K `фото` (the report folder);
+    `photo_links` (book id -> link) makes that cell a link (the photo of a book with no screenshot)."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font
     wb = Workbook()
@@ -194,6 +196,10 @@ def write(rows: list[Row], out: Path, meta: dict, photo_codes: dict[str, str] | 
             c.font = Font(**LINK_FONT)
         ws.cell(i, 1).alignment = Alignment(wrap_text=True, vertical="top")
         ws.cell(i, 10).font = Font(color="8A8A85")
+        if photo_codes is not None and (photo_links or {}).get(b.id):
+            c = ws.cell(i, 11)
+            c.hyperlink = photo_links[b.id]
+            c.font = Font(**LINK_FONT)
     wm = sheets["meta"]
     for k, v in meta.items():
         wm.append([k, v])
